@@ -11,7 +11,7 @@
     <form method="POST" action="/student/search" class="stack" id="student-search-form">
       <label class="field">
         <span>Roll number</span>
-        <input id="student-roll-input" name="rollNumber" type="text" placeholder="e.g., 22CSE045" required />
+        <input id="student-roll-input" name="rollNumber" type="text" placeholder="e.g., 24695A4006" required />
       </label>
       <button type="submit" class="btn btn-accent">Search</button>
     </form>
@@ -70,14 +70,18 @@
                 <% } %>
               </td>
               <td>
-                <% if (sub.assignment1) { %>
+                <% if (!sub.hasRequest) { %>
+                  <span class="muted"><%= sub.requestLabel || 'Not allotted' %></span>
+                <% } else if (sub.assignment1) { %>
                   <span class="status-pill ok">✓ Approved</span>
                 <% } else { %>
                   <span class="status-pill pending">✗ Pending</span>
                 <% } %>
               </td>
               <td>
-                <% if (sub.assignment2) { %>
+                <% if (!sub.hasRequest) { %>
+                  <span class="muted"><%= sub.requestLabel || 'Not allotted' %></span>
+                <% } else if (sub.assignment2) { %>
                   <span class="status-pill ok">✓ Approved</span>
                 <% } else { %>
                   <span class="status-pill pending">✗ Pending</span>
@@ -108,12 +112,7 @@
               <th>Status</th>
               <th>Remarks</th>
             </tr>
-            <% const mentorObjectives = (searchResult.mentorInfo.objectives && searchResult.mentorInfo.objectives.length)
-              ? searchResult.mentorInfo.objectives
-              : [
-                  { name: searchResult.mentorInfo.label1 || 'Objective 1', approved: !!searchResult.mentorInfo.assignment1, status: searchResult.mentorInfo.assignment1 ? 'Approved' : 'Pending Faculty', facultyNote: '' },
-                  { name: searchResult.mentorInfo.label2 || 'Objective 2', approved: !!searchResult.mentorInfo.assignment2, status: searchResult.mentorInfo.assignment2 ? 'Approved' : 'Pending Faculty', facultyNote: '' },
-                ]; %>
+            <% const mentorObjectives = searchResult.mentorInfo.objectives || []; %>
             <% mentorObjectives.forEach(function(obj, idx){ %>
             <tr>
               <% if (idx === 0) { %>
@@ -225,23 +224,26 @@
       const row = rows[idx + 1]; // +1 to skip header
       if (!row) return;
 
-      // Update assignment 1 status
-      const cells = row.querySelectorAll('td');
-      if (cells[2] && oldSubj.assignment1 !== newSubj.assignment1) {
-        const statusHtml = newSubj.assignment1 
+      const renderAssignmentStatus = (subject, assignmentKey) => {
+        if (!subject.hasRequest) {
+          return `<span class="muted">${subject.requestLabel || 'Not allotted'}</span>`;
+        }
+        return subject[assignmentKey]
           ? '<span class="status-pill ok">✓ Approved</span>'
           : '<span class="status-pill pending">✗ Pending</span>';
-        cells[2].innerHTML = statusHtml;
+      };
+
+      // Update assignment 1 status
+      const cells = row.querySelectorAll('td');
+      if (cells[2] && (oldSubj.hasRequest !== newSubj.hasRequest || oldSubj.requestLabel !== newSubj.requestLabel || oldSubj.assignment1 !== newSubj.assignment1)) {
+        cells[2].innerHTML = renderAssignmentStatus(newSubj, 'assignment1');
         cells[2].style.animation = 'pulse 0.5s ease';
         setTimeout(() => cells[2].style.animation = '', 500);
       }
 
       // Update assignment 2 status
-      if (cells[3] && oldSubj.assignment2 !== newSubj.assignment2) {
-        const statusHtml = newSubj.assignment2
-          ? '<span class="status-pill ok">✓ Approved</span>'
-          : '<span class="status-pill pending">✗ Pending</span>';
-        cells[3].innerHTML = statusHtml;
+      if (cells[3] && (oldSubj.hasRequest !== newSubj.hasRequest || oldSubj.requestLabel !== newSubj.requestLabel || oldSubj.assignment2 !== newSubj.assignment2)) {
+        cells[3].innerHTML = renderAssignmentStatus(newSubj, 'assignment2');
         cells[3].style.animation = 'pulse 0.5s ease';
         setTimeout(() => cells[3].style.animation = '', 500);
       }
@@ -279,22 +281,9 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
-    const objectives = (newData.mentorInfo.objectives && newData.mentorInfo.objectives.length)
+    const objectives = Array.isArray(newData.mentorInfo.objectives)
       ? newData.mentorInfo.objectives
-      : [
-          {
-            name: newData.mentorInfo.label1 || 'Objective 1',
-            approved: !!newData.mentorInfo.assignment1,
-            status: newData.mentorInfo.assignment1 ? 'Approved' : 'Pending Faculty',
-            facultyNote: '',
-          },
-          {
-            name: newData.mentorInfo.label2 || 'Objective 2',
-            approved: !!newData.mentorInfo.assignment2,
-            status: newData.mentorInfo.assignment2 ? 'Approved' : 'Pending Faculty',
-            facultyNote: '',
-          },
-        ];
+      : [];
 
     const mentorCell = (newData.mentorInfo.mentorName || newData.mentorInfo.mentorFacultyId)
       ? `<strong>${escapeHtml(newData.mentorInfo.mentorName || 'Mentor assigned')}</strong>`

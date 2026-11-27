@@ -474,6 +474,21 @@
 				<button type="submit" class="btn btn-accent">Add faculty</button>
 			</form>
 
+			<div class="card" style="margin-top:16px;">
+				<div class="flex-between">
+					<h3>Bulk upload faculty</h3>
+					<span class="badge">CSV</span>
+				</div>
+				<p class="muted">CSV columns: name, facultyId, password, department, role. New faculty require a temporary password; for an existing faculty ID, leave password blank to keep the current password. Passwords are hashed before storage.</p>
+				<form action="/hod/faculty/import" method="POST" enctype="multipart/form-data" class="stack">
+					<input type="file" name="csv" accept=".csv,text/csv" required />
+					<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+						<a href="/hod/sample-faculty-csv" class="btn btn-outline-primary" download>Download sample faculty CSV</a>
+						<button type="submit" class="btn btn-accent">Upload faculty</button>
+					</div>
+				</form>
+			</div>
+
 			<div class="card">
 				<div class="flex-between">
 					<h3>Faculty list</h3>
@@ -619,7 +634,32 @@
 							</select>
 						</label>
 					</div>
-					<table id="student-list-table" style="margin-top:12px;">
+					<label class="field" style="margin-top:12px;max-width:320px;">
+						<span>Sort students by</span>
+						<select id="student-list-sort">
+							<option value="">Default order</option>
+							<option value="year">Year</option>
+							<option value="branch">Branch</option>
+							<option value="section">Section</option>
+						</select>
+					</label>
+					<div class="grid two" style="margin-top:12px;">
+						<label class="field">
+							<span>Filter by year</span>
+							<select id="student-year-filter"><option value="">All years</option></select>
+						</label>
+						<label class="field">
+							<span>Filter by branch</span>
+							<select id="student-branch-filter"><option value="">All branches</option></select>
+						</label>
+						<label class="field">
+							<span>Filter by section</span>
+							<select id="student-section-filter"><option value="">All sections</option></select>
+						</label>
+					</div>
+					<details id="student-list-disclosure" style="margin-top:12px;">
+						<summary style="cursor:pointer;font-weight:600;">Student records (<%= students.length %>)</summary>
+						<table id="student-list-table" style="margin-top:12px;">
 						<tr>
 							<th>Roll number</th>
 							<th>Name</th>
@@ -670,8 +710,9 @@
 							</tr>
 							<% }); %>
 						</tbody>
-					</table>
-					<p class="muted" id="student-list-empty" style="margin-top:10px;display:none;">No students match your search/filter.</p>
+						</table>
+						<p class="muted" id="student-list-empty" style="margin-top:10px;display:none;">No students match your search/filter.</p>
+					</details>
 				</div>
 			</div>
 		</div>
@@ -769,6 +810,21 @@
 						<button type="submit" class="btn btn-accent">Add subject</button>
 					</form>
 
+					<div class="card" style="margin-top:16px;">
+						<div class="flex-between">
+							<h3>Bulk upload subjects</h3>
+							<span class="badge">CSV</span>
+						</div>
+						<p class="muted">Upload one row per subject offering. Required columns: subjectCode and subjectName. Optional columns: branch, year, semester, and facultyId. A blank facultyId leaves the default faculty unset.</p>
+						<form action="/hod/subjects/import" method="POST" enctype="multipart/form-data" class="stack">
+							<input type="file" name="csv" accept=".csv,text/csv" required />
+							<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+								<a href="/hod/sample-subjects-csv" class="btn btn-outline-primary" download>Download sample subjects CSV</a>
+								<button type="submit" class="btn btn-accent">Upload subjects</button>
+							</div>
+						</form>
+					</div>
+
 					<style>
 						.section-row { display: flex; gap: 10px; align-items: flex-end; margin-bottom: 10px; }
 						.section-row input, .section-row select { margin: 0; }
@@ -813,7 +869,7 @@
 									<select name="subjectCode" required>
 										<option value="">Select subject</option>
 										<% subjects.forEach(function(sub){ %>
-											<option value="<%= sub.subjectCode %>"><%= sub.subjectCode %> - <%= sub.subjectName %></option>
+											<option value="<%= sub.subjectCode %>"><%= sub.subjectCode %> - <%= sub.subjectName %> | Branch: <%= sub.branch || ((sub.branches || []).join(', ') || 'Not set') %> | Year: <%= sub.year || 'Not set' %></option>
 										<% }); %>
 									</select>
 								</label>
@@ -846,96 +902,29 @@
 							<button type="submit" class="btn btn-accent">Assign selected students</button>
 						</form>
 
-						<div class="card" style="margin-top:18px; padding:20px;">
-							<div class="flex-between">
-								<h4>Bulk assign by class section</h4>
-								<span class="badge">shortcut</span>
-							</div>
-							<form action="/hod/student-subject-allocations/bulk-section" method="POST" class="stack" style="margin-top:12px;">
-								<div class="grid two">
-									<label class="field">
-										<span>Subject</span>
-										<select name="subjectCode" required>
-											<option value="">Select subject</option>
-											<% subjects.forEach(function(sub){ %>
-												<option value="<%= sub.subjectCode %>"><%= sub.subjectCode %> - <%= sub.subjectName %></option>
-											<% }); %>
-										</select>
-									</label>
-									<label class="field">
-										<span>Faculty</span>
-										<select name="facultyId" required>
-											<option value="">Select faculty</option>
-											<% faculties.forEach(function(f){ %>
-												<option value="<%= f.facultyId %>"><%= f.name %> (<%= f.facultyId %>)</option>
-											<% }); %>
-										</select>
-									</label>
-								</div>
-								<div class="grid two">
-									<label class="field">
-										<span>Branch</span>
-										<input type="text" name="branch" placeholder="CSE" />
-									</label>
-									<label class="field">
-										<span>Section</span>
-										<input type="text" name="section" placeholder="A" required />
-									</label>
-								</div>
-								<div class="grid two">
-									<label class="field">
-										<span>Year</span>
-										<input type="text" name="year" placeholder="II" />
-									</label>
-									<label class="field">
-										<span>Semester</span>
-										<input type="text" name="semester" placeholder="I" />
-									</label>
-								</div>
-								<input type="text" name="department" placeholder="Department (optional)" />
-								<button type="submit" class="btn btn-outline-primary">Assign all students in this section</button>
-							</form>
-						</div>
-
-						<div class="card" style="margin-top:18px; padding:20px;">
-							<div class="flex-between">
-								<h4>CSV upload</h4>
-								<span class="badge">import</span>
-							</div>
-							<form action="/hod/student-subject-allocations/csv" method="POST" enctype="multipart/form-data" class="stack" style="margin-top:12px;">
-								<div class="grid two">
-									<label class="field">
-										<span>Subject</span>
-										<select name="subjectCode" required>
-											<option value="">Select subject</option>
-											<% subjects.forEach(function(sub){ %>
-												<option value="<%= sub.subjectCode %>"><%= sub.subjectCode %> - <%= sub.subjectName %></option>
-											<% }); %>
-										</select>
-									</label>
-									<label class="field">
-										<span>Faculty</span>
-										<select name="facultyId" required>
-											<option value="">Select faculty</option>
-											<% faculties.forEach(function(f){ %>
-												<option value="<%= f.facultyId %>"><%= f.name %> (<%= f.facultyId %>)</option>
-											<% }); %>
-										</select>
-									</label>
-								</div>
-								<input type="file" name="csv" accept=".csv,text/csv" required />
-								<p class="muted" style="margin:0;">CSV should have the roll numbers in the first column (or first value of each line).</p>
-								<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-									<a href="/hod/sample-subject-allocation-csv" class="btn btn-outline-primary" download>Download sample CSV</a>
-									<button type="submit" class="btn btn-accent">Import CSV allocations</button>
-								</div>
-							</form>
-						</div>
-
 						<% if (studentSubjectAllocations && studentSubjectAllocations.length) { %>
 							<div style="margin-top:16px;">
-								<h4>Current partial allotments</h4>
-								<table style="margin-top:8px;">
+								<div class="flex-between">
+									<h4>Current partial allotments</h4>
+									<span class="badge"><%= studentSubjectAllocations.length %> total</span>
+								</div>
+								<div class="grid two" style="margin-top:10px;">
+									<label class="field">
+										<span>Filter by year</span>
+										<select id="partial-allotment-year-filter"><option value="">Select year</option></select>
+									</label>
+									<label class="field">
+										<span>Filter by branch</span>
+										<select id="partial-allotment-branch-filter"><option value="">Select branch</option></select>
+									</label>
+									<label class="field">
+										<span>Filter by section</span>
+										<select id="partial-allotment-section-filter"><option value="">Select section</option></select>
+									</label>
+								</div>
+							<details id="partial-allotment-disclosure" hidden style="margin-top:12px;">
+								<summary style="cursor:pointer;font-weight:600;">Matching allotments</summary>
+								<table id="partial-allotment-table" style="margin-top:8px;">
 									<tr>
 										<th>Student</th>
 										<th>Subject</th>
@@ -945,7 +934,7 @@
 										<th>Action</th>
 									</tr>
 									<% studentSubjectAllocations.forEach(function(allocation){ %>
-										<tr>
+										<tr class="partial-allotment-row" data-year="<%= allocation.year || '' %>" data-branch="<%= allocation.branch || '' %>" data-section="<%= allocation.section || '' %>">
 											<td><%= allocation.studentRollNumber || '-' %> <% if (studentNameMap && studentNameMap.get((allocation.studentRollNumber || '').toUpperCase())) { %><span class="muted">(<%= studentNameMap.get((allocation.studentRollNumber || '').toUpperCase()) %>)</span><% } %></td>
 											<td><%= allocation.subjectCode || '-' %></td>
 											<td><%= allocation.facultyId || '-' %></td>
@@ -959,6 +948,8 @@
 										</tr>
 									<% }); %>
 								</table>
+								<p class="muted" id="partial-allotment-empty" style="margin-top:10px;display:none;">No allotments match these filters.</p>
+							</details>
 							</div>
 						<% } %>
 					</div>
@@ -968,7 +959,38 @@
 							<h3>Subjects list</h3>
 							<span class="badge"><%= subjects.length %> total</span>
 						</div>
-						<table>
+						<div class="grid two" style="margin-top:12px;">
+							<label class="field">
+								<span>Search subjects</span>
+								<input type="search" id="subject-catalog-search" placeholder="Search by code, name, branch, year, or faculty" />
+							</label>
+							<label class="field">
+								<span>Sort subjects by</span>
+								<select id="subject-catalog-sort">
+									<option value="">Default order</option>
+									<option value="year">Year</option>
+									<option value="branch">Branch</option>
+									<option value="section">Section</option>
+								</select>
+							</label>
+						</div>
+						<div class="grid two" style="margin-top:12px;">
+							<label class="field">
+								<span>Filter by year</span>
+								<select id="subject-year-filter"><option value="">All years</option></select>
+							</label>
+							<label class="field">
+								<span>Filter by branch</span>
+								<select id="subject-branch-filter"><option value="">All branches</option></select>
+							</label>
+							<label class="field">
+								<span>Filter by section</span>
+								<select id="subject-section-filter"><option value="">All sections</option></select>
+							</label>
+						</div>
+						<details id="subject-catalog-disclosure" style="margin-top:12px;">
+							<summary style="cursor:pointer;font-weight:600;">Subject records (<%= subjects.length %>)</summary>
+							<table id="subject-catalog-table">
 							<tr>
 								<th>Subject code</th>
 								<th>Subject name</th>
@@ -982,7 +1004,7 @@
 								<th>Delete</th>
 							</tr>
 							<% subjects.forEach((sub) => { const formId = `edit-sub-${sub.subjectCode}-${sub.branch || 'none'}`; %>
-							<tr>
+							<tr class="subject-catalog-row">
 								<form id="<%= formId %>" action="/hod/subjects/<%= sub.subjectCode %>/update" method="POST"></form>
 								<td><input form="<%= formId %>" name="subjectCode" value="<%= sub.subjectCode %>" required /></td>
 								<td><input form="<%= formId %>" name="subjectName" value="<%= sub.subjectName %>" required /></td>
@@ -1044,7 +1066,9 @@
 								</td>
 							</tr>
 							<% }); %>
-						</table>
+							</table>
+							<p class="muted" id="subject-catalog-empty" style="margin-top:10px;display:none;">No subjects match your search.</p>
+						</details>
 					</div>
 
 					<style>
@@ -1113,6 +1137,9 @@
 									if (!response.ok) throw new Error(data.error || 'Unable to fetch status');
 									const student = data.student || {};
 									const mentorInfo = data.mentorInfo || null;
+										const mentorObjectives = mentorInfo && Array.isArray(mentorInfo.objectives)
+											? mentorInfo.objectives
+											: [];
 									const objectiveInfo = data.objectiveInfo || null;
 
 									const subjectsHtml = (data.subjects || []).length
@@ -1126,22 +1153,30 @@
 														<td>${escapeHtml(s.subjectCode || '-')}</td>
 														<td>${escapeHtml(s.subjectName || '-')}</td>
 														<td>${escapeHtml(s.facultyName || '-')}</td>
-														<td>${renderStatusPill(s.assignment1 ? 'Approved' : 'Pending')}</td>
-														<td>${renderStatusPill(s.assignment2 ? 'Approved' : 'Pending')}</td>
+														<td>${s.hasRequest ? renderStatusPill(s.assignment1 ? 'Approved' : 'Pending') : `<span class="muted">${escapeHtml(s.requestLabel || 'Not allotted')}</span>`}</td>
+														<td>${s.hasRequest ? renderStatusPill(s.assignment2 ? 'Approved' : 'Pending') : `<span class="muted">${escapeHtml(s.requestLabel || 'Not allotted')}</span>`}</td>
 														<td>${escapeHtml(s.facultyNote || '-')}</td>
 													</tr>
 												`).join('')}
 											</table>`
 										: '<p class="muted">No subject clearance records found.</p>';
 
-									const mentorHtml = mentorInfo
+										const mentorHtml = mentorInfo && mentorObjectives.length
 										? `
 											<div class="card" style="margin-top:12px;">
 												<h3>Mentor status</h3>
 												<p><strong>Mentor:</strong> ${escapeHtml(mentorInfo.mentorName || mentorInfo.mentorFacultyId || '-')}</p>
-												<p><strong>${escapeHtml(mentorInfo.label1 || 'Assignment 1')}:</strong> ${renderStatusPill(mentorInfo.assignment1 ? 'Approved' : 'Pending')}</p>
-												<p><strong>${escapeHtml(mentorInfo.label2 || 'Assignment 2')}:</strong> ${renderStatusPill(mentorInfo.assignment2 ? 'Approved' : 'Pending')}</p>
 												<p><strong>Status:</strong> ${renderStatusPill(mentorInfo.status || '-')}</p>
+													<table style="margin-top:8px;">
+														<tr><th>Configured mentor objective</th><th>Status</th><th>Remarks</th></tr>
+														${mentorObjectives.map((objective) => `
+															<tr>
+															<td>${escapeHtml(objective.name || '-')}</td>
+															<td>${renderStatusPill(objective.approved || objective.status === 'Approved' ? 'Approved' : objective.status || 'Pending Faculty')}</td>
+															<td>${escapeHtml(objective.facultyNote || '-')}</td>
+														</tr>
+														`).join('')}
+													</table>
 											</div>`
 										: '';
 
@@ -1723,6 +1758,154 @@
 		input.addEventListener('input', update);
 		update();
 	};
+	const sortCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+	const academicYearRank = (value) => {
+		const year = (value || '').trim().toUpperCase();
+		const romanYears = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
+		if (romanYears[year]) return romanYears[year];
+		const numericYear = year.match(/^(\d+)(ST|ND|RD|TH)?$/);
+		return numericYear ? Number(numericYear[1]) : null;
+	};
+	const compareSortValues = (left, right, sortKey) => {
+		const leftValue = (left || '').trim();
+		const rightValue = (right || '').trim();
+		if (!leftValue && rightValue) return 1;
+		if (leftValue && !rightValue) return -1;
+		if (sortKey === 'year') {
+			const leftRank = academicYearRank(leftValue);
+			const rightRank = academicYearRank(rightValue);
+			if (leftRank !== null && rightRank !== null && leftRank !== rightRank) {
+				return leftRank - rightRank;
+			}
+		}
+		return sortCollator.compare(leftValue, rightValue);
+	};
+	const reorderRows = (rows, sortKey, getValue) => {
+		if (!rows.length) return;
+		const orderedRows = sortKey
+			? rows.slice().sort((left, right) => compareSortValues(getValue(left, sortKey), getValue(right, sortKey), sortKey))
+			: rows;
+		const body = rows[0].parentElement;
+		orderedRows.forEach((row) => body.appendChild(row));
+	};
+	const appendFilterOptions = (select, values) => {
+		if (!select) return;
+		const uniqueValues = Array.from(new Set(values.map((value) => (value || '').trim()).filter(Boolean)))
+			.sort((left, right) => sortCollator.compare(left, right));
+		uniqueValues.forEach((value) => {
+			const option = document.createElement('option');
+			option.value = value;
+			option.textContent = value;
+			select.appendChild(option);
+		});
+	};
+	const matchesSelectedFilter = (rowValue, selectedValue) =>
+		!selectedValue || (rowValue || '').trim().toLowerCase() === selectedValue.trim().toLowerCase();
+	const partialAllotmentRows = Array.from(document.querySelectorAll('.partial-allotment-row'));
+	const partialAllotmentDisclosure = document.getElementById('partial-allotment-disclosure');
+	const partialAllotmentEmpty = document.getElementById('partial-allotment-empty');
+	const partialAllotmentYearFilter = document.getElementById('partial-allotment-year-filter');
+	const partialAllotmentBranchFilter = document.getElementById('partial-allotment-branch-filter');
+	const partialAllotmentSectionFilter = document.getElementById('partial-allotment-section-filter');
+	appendFilterOptions(partialAllotmentYearFilter, partialAllotmentRows.map((row) => row.dataset.year));
+	appendFilterOptions(partialAllotmentBranchFilter, partialAllotmentRows.map((row) => row.dataset.branch));
+	appendFilterOptions(partialAllotmentSectionFilter, partialAllotmentRows.map((row) => row.dataset.section));
+	const updatePartialAllotmentFilter = () => {
+		const year = partialAllotmentYearFilter?.value || '';
+		const branch = partialAllotmentBranchFilter?.value || '';
+		const section = partialAllotmentSectionFilter?.value || '';
+		const hasFilter = !!(year || branch || section);
+		let visibleCount = 0;
+
+		partialAllotmentRows.forEach((row) => {
+			const matches = matchesSelectedFilter(row.dataset.year, year)
+				&& matchesSelectedFilter(row.dataset.branch, branch)
+				&& matchesSelectedFilter(row.dataset.section, section);
+			row.style.display = matches ? '' : 'none';
+			if (matches) visibleCount += 1;
+		});
+
+		if (partialAllotmentDisclosure) {
+			partialAllotmentDisclosure.hidden = !hasFilter;
+			partialAllotmentDisclosure.open = hasFilter;
+		}
+		if (partialAllotmentEmpty) {
+			partialAllotmentEmpty.style.display = hasFilter && !visibleCount ? 'block' : 'none';
+		}
+	};
+	[partialAllotmentYearFilter, partialAllotmentBranchFilter, partialAllotmentSectionFilter].forEach((filter) =>
+		filter?.addEventListener('change', updatePartialAllotmentFilter),
+	);
+	updatePartialAllotmentFilter();
+	const subjectCatalogSearch = document.getElementById('subject-catalog-search');
+	const subjectCatalogRows = Array.from(document.querySelectorAll('.subject-catalog-row'));
+	const subjectCatalogEmpty = document.getElementById('subject-catalog-empty');
+	const subjectCatalogDisclosure = document.getElementById('subject-catalog-disclosure');
+	const subjectCatalogSort = document.getElementById('subject-catalog-sort');
+	const subjectYearFilter = document.getElementById('subject-year-filter');
+	const subjectBranchFilter = document.getElementById('subject-branch-filter');
+	const subjectSectionFilter = document.getElementById('subject-section-filter');
+	const getSubjectCatalogValue = (row, key) => {
+		if (key === 'section') {
+			return Array.from(row.querySelectorAll('[name="sectionNames"]'))
+				.map((field) => field.value)
+				.join(' ');
+		}
+		const fieldName = key === 'branch' ? 'branches' : key;
+		return row.querySelector(`[name="${fieldName}"]`)?.value || '';
+	};
+	appendFilterOptions(subjectYearFilter, subjectCatalogRows.map((row) => getSubjectCatalogValue(row, 'year')));
+	appendFilterOptions(subjectBranchFilter, subjectCatalogRows.map((row) => getSubjectCatalogValue(row, 'branch')));
+	appendFilterOptions(subjectSectionFilter, subjectCatalogRows.flatMap((row) =>
+		Array.from(row.querySelectorAll('[name="sectionNames"]')).map((field) => field.value),
+	));
+	const updateSubjectCatalogSort = () => {
+		const sortKey = subjectCatalogSort?.value || '';
+		reorderRows(subjectCatalogRows, sortKey, getSubjectCatalogValue);
+	};
+	const updateSubjectCatalogSearch = () => {
+		const query = (subjectCatalogSearch?.value || '').trim().toLowerCase();
+		const year = subjectYearFilter?.value || '';
+		const branch = subjectBranchFilter?.value || '';
+		const section = subjectSectionFilter?.value || '';
+		let visibleCount = 0;
+
+		subjectCatalogRows.forEach((row) => {
+			const fieldValues = Array.from(row.querySelectorAll('input, select')).flatMap((field) => {
+				const values = [field.value || ''];
+				if (field.tagName === 'SELECT') {
+					values.push(field.selectedOptions[0]?.textContent || '');
+				}
+				return values;
+			});
+			const searchableText = `${row.textContent || ''} ${fieldValues.join(' ')}`.toLowerCase();
+			const rowSections = Array.from(row.querySelectorAll('[name="sectionNames"]'))
+				.map((field) => field.value);
+			const matchesSearch = !query || searchableText.includes(query);
+			const matchesFilters = matchesSelectedFilter(getSubjectCatalogValue(row, 'year'), year)
+				&& matchesSelectedFilter(getSubjectCatalogValue(row, 'branch'), branch)
+				&& (!section || rowSections.some((value) => matchesSelectedFilter(value, section)));
+			const matches = matchesSearch && matchesFilters;
+			row.style.display = matches ? '' : 'none';
+			if (matches) visibleCount += 1;
+		});
+
+		if (subjectCatalogEmpty) {
+			subjectCatalogEmpty.style.display = visibleCount ? 'none' : 'block';
+		}
+		if (subjectCatalogDisclosure) {
+			subjectCatalogDisclosure.open = !!(query || year || branch || section || subjectCatalogSort?.value);
+		}
+	};
+	subjectCatalogSearch?.addEventListener('input', updateSubjectCatalogSearch);
+	[subjectYearFilter, subjectBranchFilter, subjectSectionFilter].forEach((filter) =>
+		filter?.addEventListener('change', updateSubjectCatalogSearch),
+	);
+	subjectCatalogSort?.addEventListener('change', () => {
+		updateSubjectCatalogSort();
+		updateSubjectCatalogSearch();
+	});
+	updateSubjectCatalogSearch();
 	const getActivePanelName = () => {
 		const activePanel = document.querySelector('.panel.active[data-panel]');
 		return activePanel ? activePanel.dataset.panel : '';
@@ -1918,10 +2101,26 @@
 	const studentDeptFilter = document.getElementById('student-dept-filter');
 	const studentRows = Array.from(document.querySelectorAll('#student-list-table tbody tr'));
 	const studentListEmpty = document.getElementById('student-list-empty');
+	const studentListDisclosure = document.getElementById('student-list-disclosure');
+	const studentListSort = document.getElementById('student-list-sort');
+	const studentYearFilter = document.getElementById('student-year-filter');
+	const studentBranchFilter = document.getElementById('student-branch-filter');
+	const studentSectionFilter = document.getElementById('student-section-filter');
+	const getStudentValue = (row, key) => row.querySelector(`[name="${key}"]`)?.value || '';
+	appendFilterOptions(studentYearFilter, studentRows.map((row) => getStudentValue(row, 'year')));
+	appendFilterOptions(studentBranchFilter, studentRows.map((row) => getStudentValue(row, 'branch')));
+	appendFilterOptions(studentSectionFilter, studentRows.map((row) => getStudentValue(row, 'section')));
+	const updateStudentSort = () => {
+		const sortKey = studentListSort?.value || '';
+		reorderRows(studentRows, sortKey, getStudentValue);
+	};
 
 	const updateStudentFilter = () => {
 		const search = (studentSearchInput?.value || '').trim().toLowerCase();
 		const dept = studentDeptFilter?.value || '__all';
+		const year = studentYearFilter?.value || '';
+		const branch = studentBranchFilter?.value || '';
+		const section = studentSectionFilter?.value || '';
 		let visible = 0;
 
 		studentRows.forEach((row) => {
@@ -1930,7 +2129,10 @@
 			const rowDept = row.dataset.dept || '';
 			const matchesSearch = !search || rowRoll.includes(search) || rowName.includes(search);
 			const matchesDept = dept === '__all' || rowDept === dept;
-			const show = matchesSearch && matchesDept;
+			const matchesFilters = matchesSelectedFilter(getStudentValue(row, 'year'), year)
+				&& matchesSelectedFilter(getStudentValue(row, 'branch'), branch)
+				&& matchesSelectedFilter(getStudentValue(row, 'section'), section);
+			const show = matchesSearch && matchesDept && matchesFilters;
 			row.style.display = show ? '' : 'none';
 			if (show) visible += 1;
 		});
@@ -1938,10 +2140,22 @@
 		if (studentListEmpty) {
 			studentListEmpty.style.display = visible ? 'none' : 'block';
 		}
+		if (studentListDisclosure) {
+			studentListDisclosure.open = !!(
+				search || dept !== '__all' || year || branch || section || studentListSort?.value
+			);
+		}
 	};
 
 	studentSearchInput?.addEventListener('input', updateStudentFilter);
 	studentDeptFilter?.addEventListener('change', updateStudentFilter);
+	[studentYearFilter, studentBranchFilter, studentSectionFilter].forEach((filter) =>
+		filter?.addEventListener('change', updateStudentFilter),
+	);
+	studentListSort?.addEventListener('change', () => {
+		updateStudentSort();
+		updateStudentFilter();
+	});
 	updateStudentFilter();
 
 	applySearch(hodSubjectSearchInput, '.hod-subject-row', () => {

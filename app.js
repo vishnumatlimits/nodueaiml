@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
 const multer = require('multer');
 const crypto = require('crypto');
+const { parse: parseCsv } = require('csv-parse/sync');
 const { ConfidentialClientApplication } = require('@azure/msal-node');
 
 require('dotenv').config();
@@ -499,6 +500,95 @@ const getStudentSubjectAllocationsForStudent = async (rollNumber) => {
     console.error('Failed to load student subject allocations', err);
     return [];
   }
+};
+
+const buildStudentSubjectStatuses = async (student, subjects, requests) => {
+  if (!student || !subjects.length) return [];
+
+  const subjectCodes = subjects.map((subject) => subject.subjectCode);
+  const studentRoll = (student.rollNumber || '').trim().toUpperCase();
+  const [allocations, faculties] = await Promise.all([
+    StudentSubjectAllocation.find({ subjectCode: { $in: subjectCodes } }).lean(),
+    Faculty.find({
+      facultyId: {
+        $in: Array.from(new Set([
+          ...requests.map((request) => request.facultyId),
+          ...subjects.flatMap((subject) => [
+            ...(subject.facultyIds || []),
+            ...(subject.sectionFaculty || []).map((assignment) => assignment.facultyId),
+          ]),
+        ].filter(Boolean))),
+      },
+    }).lean(),
+  ]);
+
+  const facultyMap = new Map(faculties.map((faculty) => [faculty.facultyId, faculty.name]));
+  const allocationsBySubject = new Map();
+  allocations.forEach((allocation) => {
+    const code = (allocation.subjectCode || '').trim().toUpperCase();
+    if (!allocationsBySubject.has(code)) allocationsBySubject.set(code, []);
+    allocationsBySubject.get(code).push(allocation);
+  });
+  const requestsBySubject = new Map(requests.map((request) => [
+    (request.subjectCode || '').trim().toUpperCase(),
+    request,
+  ]));
+
+  const allocationMatchesStudentClass = (allocation, subject) => {
+    const allocationBranch = (allocation.branch || '').trim().toUpperCase();
+    const studentBranch = (student.branch || '').trim().toUpperCase();
+    const offeringBranches = Array.isArray(subject.branches) && subject.branches.length
+      ? subject.branches
+      : (subject.branch ? [subject.branch] : []);
+    const normalizedOfferingBranches = offeringBranches.map((branch) => branch.trim().toUpperCase());
+
+    if (allocationBranch && studentBranch && allocationBranch !== studentBranch) return false;
+    if (normalizedOfferingBranches.length && studentBranch && !normalizedOfferingBranches.includes(studentBranch)) return false;
+    if (allocation.year && student.year && normalizeYearToken(allocation.year) !== normalizeYearToken(student.year)) return false;
+    if (allocation.semester && student.semester && allocation.semester.trim().toUpperCase() !== student.semester.trim().toUpperCase()) return false;
+    return true;
+  };
+
+  return subjects.map((subject) => {
+    const code = (subject.subjectCode || '').trim().toUpperCase();
+    const subjectAllocations = (allocationsBySubject.get(code) || [])
+      .filter((allocation) => allocationMatchesStudentClass(allocation, subject));
+    const hasPartialAllocations = subjectAllocations.length > 0;
+    const studentAllocation = subjectAllocations.find(
+      (allocation) => (allocation.studentRollNumber || '').trim().toUpperCase() === studentRoll,
+    );
+    const sectionFaculty = (subject.sectionFaculty || []).find(
+      (assignment) => (assignment.section || '').trim().toUpperCase() === (student.section || '').trim().toUpperCase(),
+    );
+    const defaultFacultyId = (subject.facultyIds || []).map((id) => (id || '').trim()).find(Boolean) || null;
+    const assignedFacultyId = hasPartialAllocations
+      ? ((studentAllocation && studentAllocation.facultyId) || null)
+      : ((sectionFaculty && sectionFaculty.facultyId) || defaultFacultyId);
+    const isAllocated = hasPartialAllocations ? !!studentAllocation : !!assignedFacultyId;
+    const request = requestsBySubject.get(code);
+    const hasRequest = !!(isAllocated && assignedFacultyId && request);
+
+    let requestLabel = '';
+    if (!isAllocated) {
+      requestLabel = hasPartialAllocations ? 'Not allotted' : 'Faculty not assigned';
+    } else if (!assignedFacultyId) {
+      requestLabel = 'Faculty not assigned';
+    } else if (!hasRequest) {
+      requestLabel = 'Approval not generated';
+    }
+
+    return {
+      subjectCode: subject.subjectCode,
+      subjectName: subject.subjectName,
+      isAllocated,
+      hasRequest,
+      requestLabel,
+      assignment1: hasRequest && !!request.assignment1,
+      assignment2: hasRequest && !!request.assignment2,
+      facultyName: assignedFacultyId ? facultyMap.get(assignedFacultyId) || assignedFacultyId : null,
+      facultyNote: hasRequest ? request.facultyNote || '' : '',
+    };
+  }).filter((subjectStatus) => subjectStatus.facultyName);
 };
 
 const ensureStudentSubjectAllocationRequest = async (student, allocation) => {
@@ -1175,65 +1265,62 @@ const ensureRequestsForSubject = async (subject) => {
 
   try {
     const allocations = await StudentSubjectAllocation.find({ subjectCode }).lean();
-    if (!allocations.length) {
-      await Request.deleteMany({ subjectCode });
-      return;
-    }
-
-    const allocationMap = new Map();
-    allocations.forEach((allocation) => {
-      const rollNumber = (allocation.studentRollNumber || '').toString().trim();
-      if (rollNumber) {
-        allocationMap.set(rollNumber.toUpperCase(), allocation);
-      }
-    });
-
-    const subjectStudents = await Student.find({
-      rollNumber: { $in: Array.from(allocationMap.keys()) },
+    const classStudents = await Student.find({
       branch: { $in: branchList },
       year,
       semester,
-    }).lean();
-
-    if (!subjectStudents.length) return;
-
-    const rollNumbers = subjectStudents.map((s) => s.rollNumber);
-    const existing = await Request.find({
-      subjectCode,
-      rollNumber: { $in: rollNumbers },
     }).lean();
 
     const sectionFacultyMap = new Map();
     if (Array.isArray(sectionFaculty) && sectionFaculty.length) {
       sectionFaculty.forEach(({ section, facultyId }) => {
         if (section && facultyId) {
-          sectionFacultyMap.set(section.trim(), facultyId.trim());
+          const trimmedFacultyId = facultyId.trim();
+          if (trimmedFacultyId) sectionFacultyMap.set(section.trim(), trimmedFacultyId);
         }
       });
     }
 
-    const expectedRollNumbers = new Set(subjectStudents.map((student) => (student.rollNumber || '').toString().trim().toUpperCase()));
-    const staleRolls = existing
-      .map((request) => (request.rollNumber || '').toString().trim().toUpperCase())
-      .filter((rollNumber) => rollNumber && !expectedRollNumbers.has(rollNumber));
-    if (staleRolls.length) {
-      await Request.deleteMany({ subjectCode, rollNumber: { $in: staleRolls } });
-    }
+    const defaultFacultyId = Array.isArray(facultyIds)
+      ? facultyIds.map((id) => (id || '').trim()).find(Boolean) || null
+      : null;
+    const classRollNumbers = new Set(
+      classStudents.map((student) => (student.rollNumber || '').trim().toUpperCase()),
+    );
+    const allocationMap = new Map();
+    allocations.forEach((allocation) => {
+      const rollNumber = (allocation.studentRollNumber || '').toString().trim().toUpperCase();
+      if (rollNumber && classRollNumbers.has(rollNumber)) {
+        allocationMap.set(rollNumber, allocation);
+      }
+    });
+
+    const hasPartialAllocations = allocationMap.size > 0;
+    if (!hasPartialAllocations && !defaultFacultyId && !sectionFacultyMap.size) return;
+
+    const subjectStudents = hasPartialAllocations
+      ? classStudents.filter((student) => allocationMap.has((student.rollNumber || '').trim().toUpperCase()))
+      : classStudents;
+    if (!subjectStudents.length) return;
+
+    const rollNumbers = subjectStudents.map((student) => student.rollNumber);
+    const existing = await Request.find({ subjectCode, rollNumber: { $in: rollNumbers } }).lean();
+    const existingRollNumbers = new Set(
+      existing.map((request) => (request.rollNumber || '').trim().toUpperCase()),
+    );
 
     const toInsert = [];
     subjectStudents.forEach((stu) => {
       const normalizedRoll = (stu.rollNumber || '').toString().trim().toUpperCase();
-      const existingEntry = existing.find((row) => (row.rollNumber || '').toString().trim().toUpperCase() === normalizedRoll);
-      if (existingEntry) return;
+      if (existingRollNumbers.has(normalizedRoll)) return;
 
       const allocation = allocationMap.get(normalizedRoll);
-      let effectiveFacultyId = allocation?.facultyId || null;
-      if (stu.section && sectionFacultyMap.has(stu.section)) {
-        effectiveFacultyId = sectionFacultyMap.get(stu.section);
-      }
-      if (allocation && allocation.facultyId) {
-        effectiveFacultyId = allocation.facultyId;
-      }
+      const sectionFacultyId = stu.section
+        ? sectionFacultyMap.get(stu.section.trim())
+        : null;
+      const effectiveFacultyId = hasPartialAllocations
+        ? (allocation?.facultyId || null)
+        : (sectionFacultyId || defaultFacultyId || null);
 
       if (!effectiveFacultyId) {
         return;
@@ -1272,14 +1359,17 @@ const ensureRequestsForSubject = async (subject) => {
 const ensureMentorRequestsForFaculty = async (facultyId) => {
   if (!facultyId) return;
 
-  const fallbackReason = 'Mentor objectives: Achievements & Mentoring feedback';
-
   try {
+    await Request.deleteMany({
+      reason: 'Mentor objectives: Achievements & Mentoring feedback',
+      subjectCode: { $in: [null, ''] },
+    });
+
     const students = await Student.find({ mentorFacultyId: facultyId }).lean();
     if (!students.length) return;
 
     const mentorSubjects = await MentorSubject.find().sort({ code: 1 }).lean();
-    const hasMentorSubjects = Array.isArray(mentorSubjects) && mentorSubjects.length > 0;
+    if (!mentorSubjects.length) return;
 
     for (const stu of students) {
       const base = {
@@ -1297,90 +1387,39 @@ const ensureMentorRequestsForFaculty = async (facultyId) => {
         isStudentInApplicableYears(stu.year, mentorSubject.years),
       );
 
-      if (hasMentorSubjects) {
-        if (applicableMentorSubjects.length) {
-          for (const mentorSubject of applicableMentorSubjects) {
-            const mentorSubjectCode = `MENTOR::${mentorSubject.code}`;
-            const mentorReason = `Mentor objective: ${mentorSubject.code}`;
+      for (const mentorSubject of applicableMentorSubjects) {
+        const mentorSubjectCode = `MENTOR::${mentorSubject.code}`;
+        const mentorReason = `Mentor objective: ${mentorSubject.code}`;
 
-            // eslint-disable-next-line no-await-in-loop
-            await Request.findOneAndUpdate(
-              {
-                rollNumber: stu.rollNumber,
-                facultyId,
-                subjectCode: mentorSubjectCode,
-                reason: mentorReason,
-              },
-              {
-                ...base,
-                subjectCode: mentorSubjectCode,
-                subjectName: mentorSubject.name,
-                reason: mentorReason,
-                status: 'Pending Faculty',
-              },
-              { upsert: true, new: true, setDefaultsOnInsert: true },
-            );
-          }
-
-          // Remove fallback rows once specific mentor-subject requests exist.
-          // eslint-disable-next-line no-await-in-loop
-          await Request.deleteOne({
-            rollNumber: stu.rollNumber,
-            facultyId,
-            subjectCode: { $in: [null, ''] },
-            reason: fallbackReason,
-          });
-        } else {
-          // No mentor subject applies to this student's year; keep one fallback mentor request.
-          // eslint-disable-next-line no-await-in-loop
-          await Request.findOneAndUpdate(
-            {
-              rollNumber: stu.rollNumber,
-              facultyId,
-              subjectCode: { $in: [null, ''] },
-              reason: fallbackReason,
-            },
-            {
-              ...base,
-              subjectCode: null,
-              subjectName: null,
-              reason: fallbackReason,
-              status: 'Pending Faculty',
-            },
-            { upsert: true, new: true, setDefaultsOnInsert: true },
-          );
-        }
-
-        const inapplicableMentorSubjects = mentorSubjects.filter(
-          (mentorSubject) => !isStudentInApplicableYears(stu.year, mentorSubject.years),
-        );
-        for (const mentorSubject of inapplicableMentorSubjects) {
-          // eslint-disable-next-line no-await-in-loop
-          await Request.deleteOne({
-            rollNumber: stu.rollNumber,
-            facultyId,
-            subjectCode: `MENTOR::${mentorSubject.code}`,
-          });
-        }
-      } else {
-        // Backward-compatible fallback when no mentor subjects are defined.
         // eslint-disable-next-line no-await-in-loop
         await Request.findOneAndUpdate(
           {
             rollNumber: stu.rollNumber,
             facultyId,
-            subjectCode: { $in: [null, ''] },
-            reason: fallbackReason,
+            subjectCode: mentorSubjectCode,
+            reason: mentorReason,
           },
           {
             ...base,
-            subjectCode: null,
-            subjectName: null,
-            reason: fallbackReason,
+            subjectCode: mentorSubjectCode,
+            subjectName: mentorSubject.name,
+            reason: mentorReason,
             status: 'Pending Faculty',
           },
           { upsert: true, new: true, setDefaultsOnInsert: true },
         );
+      }
+
+      const inapplicableMentorSubjects = mentorSubjects.filter(
+        (mentorSubject) => !isStudentInApplicableYears(stu.year, mentorSubject.years),
+      );
+      for (const mentorSubject of inapplicableMentorSubjects) {
+        // eslint-disable-next-line no-await-in-loop
+        await Request.deleteOne({
+          rollNumber: stu.rollNumber,
+          facultyId,
+          subjectCode: `MENTOR::${mentorSubject.code}`,
+        });
       }
     }
   } catch (err) {
@@ -1394,11 +1433,10 @@ const syncSubjectRequestsFaculty = async (subject) => {
   if (!subject) return;
 
   const { subjectCode, branch, year, semester, facultyIds, sectionFaculty } = subject;
-  const defaultFacultyId =
-    Array.isArray(facultyIds) && facultyIds.length ? facultyIds[0] : null;
-  const fallbackFacultyId = await getFallbackFacultyId(defaultFacultyId);
-
-  if (!subjectCode || !fallbackFacultyId) return;
+  const defaultFacultyId = Array.isArray(facultyIds)
+    ? facultyIds.map((id) => (id || '').trim()).find(Boolean) || null
+    : null;
+  if (!subjectCode) return;
 
   const filter = { subjectCode };
   if (branch) filter.branch = branch;
@@ -1430,19 +1468,20 @@ const syncSubjectRequestsFaculty = async (subject) => {
       }
     }
 
-    // Update only requests that do not have a section-specific mapping
-    await Request.updateMany(
-      {
-        ...filter,
-        $or: [
-          { section: { $exists: false } },
-          { section: null },
-          { section: '' },
-          ...(mappedSections.length ? [{ section: { $nin: mappedSections } }] : []),
-        ],
-      },
-      { $set: { facultyId: fallbackFacultyId } },
-    );
+    if (defaultFacultyId) {
+      await Request.updateMany(
+        {
+          ...filter,
+          $or: [
+            { section: { $exists: false } },
+            { section: null },
+            { section: '' },
+            ...(mappedSections.length ? [{ section: { $nin: mappedSections } }] : []),
+          ],
+        },
+        { $set: { facultyId: defaultFacultyId } },
+      );
+    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('Failed to sync subject request faculty', err);
@@ -1546,6 +1585,29 @@ app.get('/hod/sample-subject-allocation-csv', ensureRole('hod'), (req, res) => {
   const csv = 'rollNumber\n21A01\n21A02\n21A05\n';
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="sample-subject-allocation.csv"');
+  res.send(csv);
+});
+
+app.get('/hod/sample-subjects-csv', ensureRole('hod'), (req, res) => {
+  const csv = [
+    'subjectCode,subjectName,branch,year,semester,facultyId',
+    'CS101,Programming Fundamentals,CSE,II,I,',
+    'CS102,Data Structures,CSM,II,I,',
+    '',
+  ].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="sample-subjects.csv"');
+  res.send(csv);
+});
+
+app.get('/hod/sample-faculty-csv', ensureRole('hod'), (req, res) => {
+  const csv = [
+    'name,facultyId,password,department,role',
+    'Sample Faculty,FAC001,ReplaceWithTempPassword,CSE,faculty',
+    '',
+  ].join('\n');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="sample-faculty.csv"');
   res.send(csv);
 });
 
@@ -2150,100 +2212,18 @@ app.post('/student/search', async (req, res) => {
       ];
     }
 
-    const studentAllocations = await getStudentSubjectAllocationsForStudent(student.rollNumber);
-    const allocatedSubjectCodes = new Set(
-      studentAllocations
-        .map((allocation) => (allocation.subjectCode || '').trim())
-        .filter(Boolean),
-    );
-
-    let subjects = await Subject.find(subjectFilter)
+    const subjects = await Subject.find(subjectFilter)
       .sort({ subjectCode: 1 })
       .lean();
 
-    if (allocatedSubjectCodes.size) {
-      subjects = subjects.filter((subject) => allocatedSubjectCodes.has((subject.subjectCode || '').trim()));
-    }
-
-    // Ensure there is a clearance request for each subject registered by this student
     const subjectCodes = subjects.map((s) => s.subjectCode);
-
-    const existingRequests = await Request.find({
-      rollNumber,
-      subjectCode: { $in: subjectCodes },
-    }).lean();
-
-    const existingByCode = new Map(existingRequests.map((r) => [r.subjectCode, r]));
-
-    const newRequests = [];
-    for (const subj of subjects) {
-      if (!existingByCode.has(subj.subjectCode)) {
-        // Prefer subject default faculty; otherwise route to HOD (not all faculty)
-        const facultyId = await getFallbackFacultyId(
-          Array.isArray(subj.facultyIds) && subj.facultyIds.length ? subj.facultyIds[0] : null,
-        );
-        newRequests.push({
-          rollNumber,
-          studentName: student.name,
-          subjectCode: subj.subjectCode,
-          subjectName: subj.subjectName,
-          facultyId,
-          department: student.department || student.branch || '',
-          branch: student.branch || '',
-          year: student.year || '',
-          semester: student.semester || '',
-          section: student.section || '',
-          reason: `No-due clearance for ${subj.subjectName}`,
-          status: 'Pending Faculty',
-          assignment1: false,
-          assignment2: false,
-          facultyNote: '',
-          adminNote: '',
-        });
-      }
-    }
-
-    if (newRequests.length) {
-      await Request.insertMany(newRequests);
-    }
 
     const allRequests = await Request.find({
       rollNumber: student.rollNumber,
       subjectCode: { $in: subjectCodes },
     }).lean();
 
-    const requestsByCode = new Map(allRequests.map((r) => [r.subjectCode, r]));
-
-    const facultyIds = Array.from(
-      new Set(
-        allRequests
-          .map((r) => r.facultyId)
-          .filter(Boolean),
-      ),
-    );
-    const facultyMap = new Map();
-    if (facultyIds.length) {
-      const facs = await Faculty.find({ facultyId: { $in: facultyIds } }).lean();
-      facs.forEach((f) => {
-        facultyMap.set(f.facultyId, f.name);
-      });
-    }
-
-    const subjectStatuses = subjects.map((subj) => {
-      const match = requestsByCode.get(subj.subjectCode);
-      const assignment1 = !!(match && match.assignment1);
-      const assignment2 = !!(match && match.assignment2);
-      const facultyName = match && match.facultyId ? facultyMap.get(match.facultyId) : null;
-
-      return {
-        subjectCode: subj.subjectCode,
-        subjectName: subj.subjectName,
-        assignment1,
-        assignment2,
-        facultyName,
-        facultyNote: match && match.facultyNote ? match.facultyNote : '',
-      };
-    });
+    const subjectStatuses = await buildStudentSubjectStatuses(student, subjects, allRequests);
 
     // Mentor information for this student
     let mentorInfo = null;
@@ -2275,18 +2255,10 @@ app.post('/student/search', async (req, res) => {
       mentorRequestMap.set(code, pickBestMentorRequest(rows));
     });
 
-    // Legacy fallback for older mentor-request format
-    const mentorReason = 'Mentor objectives: Achievements & Mentoring feedback';
-    const legacyMentorRequest = await Request.findOne({
-      rollNumber,
-      subjectCode: { $in: [null, ''] },
-      reason: mentorReason,
-    }).lean();
+    const firstMentorRequest = pickBestMentorRequest(mentorSubjectRequests);
+    const hasMentorRequests = mentorSubjectRequests.length > 0;
 
-    const firstMentorRequest = pickBestMentorRequest(mentorSubjectRequests) || legacyMentorRequest || null;
-    const hasMentorMapping = !!(student.mentorFacultyId || firstMentorRequest);
-
-    if (hasMentorMapping) {
+    if (hasMentorRequests) {
       const mentorFacultyId =
         (firstMentorRequest && firstMentorRequest.facultyId) || student.mentorFacultyId || null;
       let mentorName = null;
@@ -2295,41 +2267,21 @@ app.post('/student/search', async (req, res) => {
         mentorName = mentor ? mentor.name : null;
       }
 
-      const objectives = applicableMentorSubjects.map((ms) => {
-        const reqForObjective = mentorRequestMap.get(`MENTOR::${ms.code}`);
+      const objectives = Array.from(mentorRequestMap.entries()).map(([code, reqForObjective]) => {
+        const mentorSubject = applicableMentorSubjects.find((ms) => `MENTOR::${ms.code}` === code);
         const status = reqForObjective && reqForObjective.status
           ? reqForObjective.status
           : 'Pending Faculty';
         const approved = status === 'Approved'
           || !!(reqForObjective && reqForObjective.assignment1 && reqForObjective.assignment2);
         return {
-          code: ms.code,
-          name: ms.name,
+          code: mentorSubject ? mentorSubject.code : code,
+          name: reqForObjective.subjectName || mentorSubject?.name || code,
           status,
           approved,
           facultyNote: reqForObjective && reqForObjective.facultyNote ? reqForObjective.facultyNote : '',
         };
       });
-
-      // Legacy fallback for old two-toggle mentor record if no mentor-subject objectives exist.
-      if (!objectives.length && legacyMentorRequest) {
-        objectives.push(
-          {
-            code: 'LEGACY-1',
-            name: 'Achievements approved',
-            status: legacyMentorRequest.assignment1 ? 'Approved' : 'Pending Faculty',
-            approved: !!legacyMentorRequest.assignment1,
-            facultyNote: legacyMentorRequest.facultyNote || '',
-          },
-          {
-            code: 'LEGACY-2',
-            name: 'Mentoring feedback',
-            status: legacyMentorRequest.assignment2 ? 'Approved' : 'Pending Faculty',
-            approved: !!legacyMentorRequest.assignment2,
-            facultyNote: legacyMentorRequest.facultyNote || '',
-          },
-        );
-      }
 
       let overallStatus = 'Pending Faculty';
       if (objectives.length && objectives.every((o) => o.approved)) {
@@ -2338,16 +2290,9 @@ app.post('/student/search', async (req, res) => {
         overallStatus = 'Rejected by Faculty';
       }
 
-      const firstObjective = objectives[0] || null;
-      const secondObjective = objectives[1] || null;
-
       mentorInfo = {
         mentorFacultyId,
         mentorName,
-        label1: firstObjective ? firstObjective.name : 'Achievements approved',
-        label2: secondObjective ? secondObjective.name : 'Mentoring feedback',
-        assignment1: firstObjective ? !!firstObjective.approved : false,
-        assignment2: secondObjective ? !!secondObjective.approved : false,
         facultyNote: (firstMentorRequest && firstMentorRequest.facultyNote) || '',
         status: overallStatus,
         objectives,
@@ -2413,38 +2358,7 @@ app.post('/api/student/search-status', async (req, res) => {
       subjectCode: { $in: subjectCodes },
     }).lean();
 
-    const requestsByCode = new Map(allRequests.map((r) => [r.subjectCode, r]));
-
-    const facultyIds = Array.from(
-      new Set(
-        allRequests
-          .map((r) => r.facultyId)
-          .filter(Boolean),
-      ),
-    );
-    const facultyMap = new Map();
-    if (facultyIds.length) {
-      const facs = await Faculty.find({ facultyId: { $in: facultyIds } }).lean();
-      facs.forEach((f) => {
-        facultyMap.set(f.facultyId, f.name);
-      });
-    }
-
-    const subjectStatuses = subjects.map((subj) => {
-      const match = requestsByCode.get(subj.subjectCode);
-      const assignment1 = !!(match && match.assignment1);
-      const assignment2 = !!(match && match.assignment2);
-      const facultyName = match && match.facultyId ? facultyMap.get(match.facultyId) : null;
-
-      return {
-        subjectCode: subj.subjectCode,
-        subjectName: subj.subjectName,
-        assignment1,
-        assignment2,
-        facultyName,
-        facultyNote: match && match.facultyNote ? match.facultyNote : '',
-      };
-    });
+    const subjectStatuses = await buildStudentSubjectStatuses(student, subjects, allRequests);
 
     // Mentor information for this student
     let mentorInfo = null;
@@ -2476,18 +2390,10 @@ app.post('/api/student/search-status', async (req, res) => {
       mentorRequestMap.set(code, pickBestMentorRequest(rows));
     });
 
-    // Legacy fallback for older mentor-request format
-    const mentorReason = 'Mentor objectives: Achievements & Mentoring feedback';
-    const legacyMentorRequest = await Request.findOne({
-      rollNumber,
-      subjectCode: { $in: [null, ''] },
-      reason: mentorReason,
-    }).lean();
+    const firstMentorRequest = pickBestMentorRequest(mentorSubjectRequests);
+    const hasMentorRequests = mentorSubjectRequests.length > 0;
 
-    const firstMentorRequest = pickBestMentorRequest(mentorSubjectRequests) || legacyMentorRequest || null;
-    const hasMentorMapping = !!(student.mentorFacultyId || firstMentorRequest);
-
-    if (hasMentorMapping) {
+    if (hasMentorRequests) {
       const mentorFacultyId =
         (firstMentorRequest && firstMentorRequest.facultyId) || student.mentorFacultyId || null;
       let mentorName = null;
@@ -2496,41 +2402,21 @@ app.post('/api/student/search-status', async (req, res) => {
         mentorName = mentor ? mentor.name : null;
       }
 
-      const objectives = applicableMentorSubjects.map((ms) => {
-        const reqForObjective = mentorRequestMap.get(`MENTOR::${ms.code}`);
+      const objectives = Array.from(mentorRequestMap.entries()).map(([code, reqForObjective]) => {
+        const mentorSubject = applicableMentorSubjects.find((ms) => `MENTOR::${ms.code}` === code);
         const status = reqForObjective && reqForObjective.status
           ? reqForObjective.status
           : 'Pending Faculty';
         const approved = status === 'Approved'
           || !!(reqForObjective && reqForObjective.assignment1 && reqForObjective.assignment2);
         return {
-          code: ms.code,
-          name: ms.name,
+          code: mentorSubject ? mentorSubject.code : code,
+          name: reqForObjective.subjectName || mentorSubject?.name || code,
           status,
           approved,
           facultyNote: reqForObjective && reqForObjective.facultyNote ? reqForObjective.facultyNote : '',
         };
       });
-
-      // Legacy fallback for old two-toggle mentor record if no mentor-subject objectives exist.
-      if (!objectives.length && legacyMentorRequest) {
-        objectives.push(
-          {
-            code: 'LEGACY-1',
-            name: 'Achievements approved',
-            status: legacyMentorRequest.assignment1 ? 'Approved' : 'Pending Faculty',
-            approved: !!legacyMentorRequest.assignment1,
-            facultyNote: legacyMentorRequest.facultyNote || '',
-          },
-          {
-            code: 'LEGACY-2',
-            name: 'Mentoring feedback',
-            status: legacyMentorRequest.assignment2 ? 'Approved' : 'Pending Faculty',
-            approved: !!legacyMentorRequest.assignment2,
-            facultyNote: legacyMentorRequest.facultyNote || '',
-          },
-        );
-      }
 
       let overallStatus = 'Pending Faculty';
       if (objectives.length && objectives.every((o) => o.approved)) {
@@ -2539,16 +2425,9 @@ app.post('/api/student/search-status', async (req, res) => {
         overallStatus = 'Rejected by Faculty';
       }
 
-      const firstObjective = objectives[0] || null;
-      const secondObjective = objectives[1] || null;
-
       mentorInfo = {
         mentorFacultyId,
         mentorName,
-        label1: firstObjective ? firstObjective.name : 'Achievements approved',
-        label2: secondObjective ? secondObjective.name : 'Mentoring feedback',
-        assignment1: firstObjective ? !!firstObjective.approved : false,
-        assignment2: secondObjective ? !!secondObjective.approved : false,
         facultyNote: (firstMentorRequest && firstMentorRequest.facultyNote) || '',
         status: overallStatus,
         objectives,
@@ -3898,6 +3777,95 @@ app.post('/hod/students/:roll/delete', ensureRole('hod'), async (req, res) => {
   return res.redirect(redirectToHodPanel(req, 'manage-students'));
 });
 
+app.post('/hod/faculty/import', ensureRole('hod'), upload.single('csv'), async (req, res) => {
+  if (!req.file || !req.file.buffer) {
+    return res.redirect(redirectToHodPanel(req, 'manage-faculty'));
+  }
+
+  try {
+    let headers = [];
+    const records = parseCsv(req.file.buffer.toString('utf8'), {
+      bom: true,
+      columns: (rawHeaders) => {
+        headers = rawHeaders.map((header) => header.trim().toLowerCase());
+        return headers;
+      },
+      skip_empty_lines: true,
+      trim: true,
+    });
+
+    const requiredHeaders = ['name', 'facultyid', 'department'];
+    if (!requiredHeaders.every((header) => headers.includes(header))) {
+      throw new Error('Faculty CSV must include name, facultyId, and department columns');
+    }
+    if (!records.length) {
+      throw new Error('Faculty CSV contains no data rows');
+    }
+
+    const seenFacultyIds = new Set();
+    const facultyRows = records.map((record, index) => {
+      const name = (record.name || '').trim();
+      const facultyId = (record.facultyid || '').trim();
+      const department = (record.department || '').trim();
+      const password = (record.password || '').trim();
+      const role = (record.role || '').trim().toLowerCase();
+      const normalizedId = facultyId.toLowerCase();
+
+      if (!name || !facultyId || !department) {
+        throw new Error(`Faculty CSV row ${index + 2} must include name, facultyId, and department`);
+      }
+      if (seenFacultyIds.has(normalizedId)) {
+        throw new Error(`Faculty CSV contains duplicate facultyId: ${facultyId}`);
+      }
+      if (role && !['faculty', 'hod'].includes(role)) {
+        throw new Error(`Faculty CSV row ${index + 2} has an invalid role`);
+      }
+
+      seenFacultyIds.add(normalizedId);
+      return { name, facultyId, department, password, role };
+    });
+
+    const existingFaculties = await Faculty.find({
+      facultyId: { $in: facultyRows.map((row) => row.facultyId) },
+    }).lean();
+    const existingById = new Map(existingFaculties.map((faculty) => [faculty.facultyId, faculty]));
+    const operations = [];
+
+    for (const row of facultyRows) {
+      const existing = existingById.get(row.facultyId);
+      if (!existing && !row.password) {
+        throw new Error(`A password is required for new faculty ID ${row.facultyId}`);
+      }
+
+      const update = {
+        name: row.name,
+        facultyId: row.facultyId,
+        department: row.department,
+        role: row.role || existing?.role || 'faculty',
+      };
+      if (row.password) {
+        // eslint-disable-next-line no-await-in-loop
+        update.password = await bcrypt.hash(row.password, 10);
+      }
+
+      operations.push({
+        updateOne: {
+          filter: { facultyId: row.facultyId },
+          update: { $set: update },
+          upsert: true,
+        },
+      });
+    }
+
+    await Faculty.bulkWrite(operations, { ordered: true });
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to import faculty from CSV', err);
+  }
+
+  return res.redirect(redirectToHodPanel(req, 'manage-faculty'));
+});
+
 app.post('/hod/faculty', ensureRole('hod'), async (req, res) => {
   const { name, facultyId, password, department, role } = req.body;
   if (!name || !facultyId || !password || !department) {
@@ -4148,6 +4116,77 @@ app.post('/hod/student-subject-allocations/csv', ensureRole('hod'), upload.singl
   return res.redirect(redirectToHodPanel(req, 'manage-subjects'));
 });
 
+app.post('/hod/subjects/import', ensureRole('hod'), upload.single('csv'), async (req, res) => {
+  if (!req.file || !req.file.buffer) {
+    return res.redirect(redirectToHodPanel(req, 'manage-subjects'));
+  }
+
+  try {
+    let headers = [];
+    const records = parseCsv(req.file.buffer.toString('utf8'), {
+      bom: true,
+      columns: (rawHeaders) => {
+        headers = rawHeaders.map((header) => header.trim().toLowerCase());
+        return headers;
+      },
+      skip_empty_lines: true,
+      trim: true,
+    });
+
+    if (!headers.includes('subjectcode') || !headers.includes('subjectname')) {
+      throw new Error('Subjects CSV must include subjectCode and subjectName columns');
+    }
+
+    const offerings = new Map();
+    records.forEach((record) => {
+      const subjectCode = (record.subjectcode || '').trim();
+      const subjectName = (record.subjectname || '').trim();
+      if (!subjectCode || !subjectName) {
+        throw new Error('Every subject row must include subjectCode and subjectName');
+      }
+
+      const branch = (record.branch || '').trim();
+      const offeringKey = JSON.stringify([subjectCode.toUpperCase(), branch.toUpperCase()]);
+      offerings.set(offeringKey, {
+        subjectCode,
+        subjectName,
+        branch,
+        year: (record.year || '').trim(),
+        semester: (record.semester || '').trim(),
+        facultyId: (record.facultyid || '').trim(),
+      });
+    });
+
+    for (const offering of offerings.values()) {
+      const subject = await Subject.findOneAndUpdate(
+        { subjectCode: offering.subjectCode, branch: offering.branch || undefined },
+        {
+          $set: {
+            subjectCode: offering.subjectCode,
+            subjectName: offering.subjectName,
+            branch: offering.branch || undefined,
+            branches: offering.branch ? [offering.branch] : [],
+            year: offering.year || undefined,
+            semester: offering.semester || undefined,
+            facultyIds: offering.facultyId ? [offering.facultyId] : [],
+          },
+          $setOnInsert: { sectionFaculty: [] },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+      // eslint-disable-next-line no-await-in-loop
+      await ensureRequestsForSubject(subject);
+      // eslint-disable-next-line no-await-in-loop
+      await syncSubjectRequestsFaculty(subject);
+    }
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error('Failed to import subjects from CSV', err);
+  }
+
+  return res.redirect(redirectToHodPanel(req, 'manage-subjects'));
+});
+
 app.post('/hod/subjects', ensureRole('hod'), async (req, res) => {
   const { subjectCode, subjectName, year, semester } = req.body;
   let { facultyIds, branches, branch } = req.body;
@@ -4304,12 +4343,6 @@ app.post('/hod/mentors/assign', ensureRole('hod'), async (req, res) => {
     const mentorId = mentorFacultyId.trim();
     const mentorNote = mentorNotes ? mentorNotes.trim() : '';
 
-    // Get current mentor IDs for these students to detect changes
-    const currentStudents = await Student.find({ rollNumber: { $in: rolls } }).lean();
-    const oldMentorMap = new Map(
-      currentStudents.map((s) => [s.rollNumber, s.mentorFacultyId]),
-    );
-
     // Update students with mentor information
     await Student.updateMany(
       { rollNumber: { $in: rolls } },
@@ -4318,61 +4351,6 @@ app.post('/hod/mentors/assign', ensureRole('hod'), async (req, res) => {
         ...(mentorNote ? { mentorNotes: mentorNote } : {}),
       },
     );
-
-    // CASCADE: Update any mentor requests with old mentor ID to new mentor ID
-    const oldMentorIds = Array.from(
-      new Set(
-        Array.from(oldMentorMap.values()).filter(
-          (id) => id && id !== mentorId,
-        ),
-      ),
-    );
-    const mentorReason = 'Mentor objectives: Achievements & Mentoring feedback';
-    if (oldMentorIds.length > 0) {
-      await Request.updateMany(
-        {
-          rollNumber: { $in: rolls },
-          reason: mentorReason,
-          facultyId: { $in: oldMentorIds },
-        },
-        { $set: { facultyId: mentorId } },
-      );
-    }
-
-    // Create or update mentor no-due objectives for each mapped student.
-    const students = await Student.find({ rollNumber: { $in: rolls } }).lean();
-    for (const stu of students) {
-      const base = {
-        rollNumber: stu.rollNumber,
-        studentName: stu.name,
-        facultyId: mentorId,
-        department: stu.department || stu.branch || '',
-        branch: stu.branch || '',
-        year: stu.year || '',
-        semester: stu.semester || '',
-        section: stu.section || '',
-      };
-
-      // Use a fixed reason so faculty dashboard can recognize mentor objectives.
-      const reason = 'Mentor objectives: Achievements & Mentoring feedback';
-
-      // eslint-disable-next-line no-await-in-loop
-      await Request.findOneAndUpdate(
-        {
-          rollNumber: stu.rollNumber,
-          subjectCode: { $in: [null, ''] },
-          reason,
-        },
-        {
-          ...base,
-          subjectCode: null,
-          subjectName: null,
-          reason,
-          status: 'Pending Faculty',
-        },
-        { upsert: true, new: true, setDefaultsOnInsert: true },
-      );
-    }
   } catch (err) {
     // eslint-disable-next-line no-console
     console.error('Failed to assign mentors', err);
