@@ -18,20 +18,22 @@ def find_student(roll: str) -> dict | None:
     return db.students().find_one({"rollNumber": db.ci_exact(roll)}) if roll else None
 
 
-def _subject_statuses(student: dict, subjects: list[dict], reqs: list[dict]) -> list[dict]:
+def _student_subjects(student: dict) -> list[dict]:
+    flt: dict = {"year": student.get("year") or None, "semester": student.get("semester") or None}
+    if student.get("branch"):
+        flt["$or"] = [{"branch": student["branch"]}, {"branches": student["branch"]}]
+    return list(db.subjects().find(flt).sort("subjectCode", 1))
+
+
+def _subject_assignments(student: dict, subjects: list[dict]) -> dict[str, tuple[str | None, bool, bool]]:
     if not subjects:
-        return []
+        return {}
     codes = [x["subjectCode"] for x in subjects]
     allocs = list(db.allocations().find({"subjectCode": {"$in": codes}}))
-    fac_ids = {r.get("facultyId") for r in reqs} | {i for sub in subjects for i in (sub.get("facultyIds") or [])} \
-        | {a.get("facultyId") for sub in subjects for a in (sub.get("sectionFaculty") or [])}
-    fac_ids.discard(None); fac_ids.discard("")
-    names = {f["facultyId"]: f["name"] for f in db.faculties().find({"facultyId": {"$in": list(fac_ids)}})}
 
     by_subject: dict[str, list[dict]] = {}
     for a in allocs:
         by_subject.setdefault(upper(a.get("subjectCode")), []).append(a)
-    req_by_subject = {upper(r.get("subjectCode")): r for r in reqs}
     roll, st_branch = upper(student.get("rollNumber")), upper(student.get("branch"))
 
     def matches_class(a: dict, sub: dict) -> bool:
@@ -47,7 +49,7 @@ def _subject_statuses(student: dict, subjects: list[dict], reqs: list[dict]) -> 
             return False
         return True
 
-    out = []
+    assignments = {}
     for sub in subjects:
         code = upper(sub["subjectCode"])
         sub_allocs = [a for a in by_subject.get(code, []) if matches_class(a, sub)]
@@ -57,6 +59,29 @@ def _subject_statuses(student: dict, subjects: list[dict], reqs: list[dict]) -> 
         default_fid = next((s(i) for i in (sub.get("facultyIds") or []) if s(i)), None)
         assigned = ((mine or {}).get("facultyId") or None) if partial else ((sect or {}).get("facultyId") or default_fid)
         allocated = bool(mine) if partial else bool(assigned)
+        assignments[code] = (assigned, allocated, partial)
+    return assignments
+
+
+def subject_faculty_assignments(student: dict) -> dict[str, str | None]:
+    """Return each subject's current faculty assignment for this student's class."""
+    return {code: faculty_id for code, (faculty_id, _, _) in _subject_assignments(
+        student, _student_subjects(student)).items()}
+
+
+def _subject_statuses(student: dict, subjects: list[dict], reqs: list[dict]) -> list[dict]:
+    if not subjects:
+        return []
+    assignments = _subject_assignments(student, subjects)
+    fac_ids = {r.get("facultyId") for r in reqs} | {fid for fid, _, _ in assignments.values()}
+    fac_ids.discard(None); fac_ids.discard("")
+    names = {f["facultyId"]: f["name"] for f in db.faculties().find({"facultyId": {"$in": list(fac_ids)}})}
+    req_by_subject = {upper(r.get("subjectCode")): r for r in reqs}
+
+    out = []
+    for sub in subjects:
+        code = upper(sub["subjectCode"])
+        assigned, allocated, partial = assignments[code]
         req = req_by_subject.get(code)
         has_req = bool(allocated and assigned and req)
         label = ""
@@ -128,10 +153,7 @@ def build_student_status(roll: str) -> dict[str, Any] | None:
     student = find_student(roll)
     if not student:
         return None
-    flt: dict = {"year": student.get("year") or None, "semester": student.get("semester") or None}
-    if student.get("branch"):
-        flt["$or"] = [{"branch": student["branch"]}, {"branches": student["branch"]}]
-    subjects = list(db.subjects().find(flt).sort("subjectCode", 1))
+    subjects = _student_subjects(student)
     reqs = list(db.requests().find({"rollNumber": student["rollNumber"],
                                     "subjectCode": {"$in": [x["subjectCode"] for x in subjects]}}))
     try:

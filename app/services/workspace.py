@@ -9,6 +9,7 @@ from ..utils import approval_row_key, natural_key, s, upper, year_key
 from .domain import (build_faculty_analytics, build_hod_analytics, group_by_year_section_department,
                      group_mentor_requests, group_subjects, is_mentor_request, is_objective_request,
                      partition_requests)
+from .student_status import subject_faculty_assignments
 
 
 # --- faculty ----------------------------------------------------------------------------------
@@ -113,8 +114,12 @@ def student_pending_approvals(roll: str) -> dict | None:
     student = db.students().find_one({"rollNumber": db.ci_exact(roll)}) if roll else None
     if not student:
         return None
+    assignments = subject_faculty_assignments(student)
     pending = [r for r in db.requests().find({"rollNumber": student["rollNumber"]}).sort("createdAt", -1)
                if s(r.get("status")) in (PENDING_FACULTY, PENDING_HOD)]
+    pending = [r for r in pending if is_mentor_request(r) or is_objective_request(r) or
+               (assignments.get(upper(r.get("subjectCode"))) and
+                s(r.get("facultyId")) == assignments[upper(r.get("subjectCode"))])]
     names = {f["facultyId"]: f.get("name") or f["facultyId"] for f in db.faculties().find(
         {"facultyId": {"$in": list({r.get("facultyId") for r in pending if r.get("facultyId")})}})}
     groups: dict[str, dict] = {}

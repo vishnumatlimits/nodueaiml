@@ -1,6 +1,7 @@
 from app import db
 from app.services import sync
 from app.services.student_status import build_student_status
+from app.services.workspace import student_pending_approvals
 from app.utils import approval_row_key, is_student_in_years, normalize_year_token, safe_next
 from .conftest import csrf_of, login
 
@@ -115,6 +116,21 @@ def test_hod_clearance_search_and_full_record(seeded):
     page = seeded.get("/hod/clearance/21A01").text
     assert "Complete clearance record" in page and "Programming" in page and "Prof. Rao" in page
     assert "Search a student by roll number" in seeded.get("/hod/clearance").text
+
+
+def test_hod_clearance_omits_requests_for_reassigned_subjects(seeded):
+    db.upsert(db.subjects(), {"subjectCode": "HR101", "branch": "CSM"}, {
+        "subjectCode": "HR101", "subjectName": "HR Analytics", "branch": "CSM", "branches": ["CSM"],
+        "year": "II", "semester": "I", "facultyIds": ["FAC2"], "sectionFaculty": []})
+    db.requests().insert_one({
+        "rollNumber": "21A01", "subjectCode": "HR101", "subjectName": "HR Analytics",
+        "facultyId": "FAC1", "status": "Pending Faculty",
+    })
+
+    data = student_pending_approvals("21A01")
+
+    assert data["totalPending"] == 1
+    assert [r["subjectCode"] for group in data["pendingApprovals"] for r in group["requests"]] == ["CS101"]
 
 
 def test_subject_section_mapping_roundtrip(seeded):
