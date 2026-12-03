@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Check No-Due status{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-copy">
+    <span class="eyebrow">Department of CSE (AI &amp; ML)</span>
+    <h1>No-Due clearance,<br>tracked in real time.</h1>
+    <p class="lead">Enter your roll number to see every subject, mentor and objective approval — and exactly who you are waiting on.</p>
+    <form class="search-card" method="get" action="/status" id="status-form">
+      <label for="roll" class="sr">Roll number</label>
+      {{ m.icon('search') }}
+      <input id="roll" name="roll" placeholder="e.g. 24695A4006" autocomplete="off" autocapitalize="characters" required autofocus>
+      <button class="btn btn-gold">Check status</button>
+    </form>
+    {% if search_error %}<div class="alert error" role="alert">{{ search_error }}</div>{% endif %}
+    <p class="muted">Faculty or HOD? <a href="/login">Sign in to the staff portal →</a></p>
+  </div>
+  <ol class="steps card">
+    <li><b>1</b><div><h3>Faculty review</h3><p>Subject faculty clear assignments one by one.</p></div></li>
+    <li><b>2</b><div><h3>Mentor &amp; objectives</h3><p>Mentors and objective owners sign off.</p></div></li>
+    <li><b>3</b><div><h3>HOD approval</h3><p>The HOD grants the final no-due certificate.</p></div></li>
+  </ol>
+</section>
+{% endblock %}

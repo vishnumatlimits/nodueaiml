@@ -1,0 +1,22 @@
+{% import 'partials/macros.html' as m with context %}
+{% macro status_tables(data) %}
+  <section class="card"><div class="card-head"><h2>Subjects</h2></div>
+  {% if not data.subjects %}{{ m.empty('No subjects found for this student yet.') }}{% else %}
+  <div class="table-wrap"><table><thead><tr><th>Code</th><th>Subject &amp; faculty</th><th>Assignment 1</th><th>Assignment 2</th><th>Remarks</th></tr></thead><tbody>
+  {% for sub in data.subjects %}<tr><td><strong>{{ sub.subjectCode }}</strong></td>
+    <td>{{ sub.subjectName }}<br><small class="muted">Faculty: {{ sub.facultyName or 'Not assigned' }}</small></td>
+    {% for key in ['assignment1','assignment2'] %}<td>{% if not sub.hasRequest %}<span class="muted">{{ sub.requestLabel or 'Not allotted' }}</span>
+      {% elif sub[key] %}<span class="pill ok">✓ Cleared</span>{% else %}<span class="pill pending">Pending</span>{% endif %}</td>{% endfor %}
+    <td>{{ sub.facultyNote or '–' }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+
+  {% if data.mentorInfo %}{% set mi = data.mentorInfo %}
+  <section class="card"><div class="card-head"><h2>Mentor approvals</h2>{{ m.pill(mi.status) }}</div>
+  <p class="muted">Mentor: <strong>{{ mi.mentorName or ('Assigned' if mi.mentorFacultyId else 'Not assigned') }}</strong></p>
+  <div class="table-wrap"><table><thead><tr><th>Objective</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
+  {% for o in mi.objectives %}<tr><td>{{ o.name }}</td><td>{{ m.pill('Approved' if o.approved else o.status) }}</td><td>{{ o.facultyNote or '–' }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+
+  {% if data.objectiveInfo %}{% set oi = data.objectiveInfo %}
+  <section class="card"><div class="card-head"><h2>Objective approvals</h2>{{ m.pill(oi.status) }}</div>
+  <div class="table-wrap"><table><thead><tr><th>Objective</th><th>Faculty</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
+  {% for o in oi.objectives %}<tr><td>{{ o.name }}</td><td>{{ o.facultyName or o.facultyId or 'Not assigned' }}</td><td>{{ m.pill('Approved' if o.approved else o.status) }}</td><td>{{ o.facultyNote or '–' }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endmacro %}

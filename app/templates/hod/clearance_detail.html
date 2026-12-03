@@ -1,0 +1,26 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% from 'partials/status_tables.html' import status_tables with context %}
+{% set st = data.student %}
+{% block title %}{{ st.rollNumber }} · Clearance{% endblock %}
+{% block heading %}{{ st.name }}{% endblock %}
+{% block lead %}{{ st.rollNumber }} · {{ st.department }} · Year {{ st.year or '–' }} · Sec {{ st.section or '–' }}{% endblock %}
+{% block head_actions %}
+<form method="post" action="/hod/students/{{ st.rollNumber|urlencode }}/final-approve">{{ m.csrf() }}{{ m.next_field() }}
+  <button class="btn {{ 'btn-ghost' if st.hodApproval.approved else 'btn-gold' }}" data-confirm="{{ 'Withdraw' if st.hodApproval.approved else 'Grant' }} HOD approval for {{ st.rollNumber }}?">
+  {{ 'Withdraw HOD approval' if st.hodApproval.approved else 'Grant HOD approval' }}</button></form>
+{% endblock %}
+{% block body %}
+<div class="card status-hero {{ 'ok' if data.totalPending == 0 else 'warn' }}"><div><h3>{{ 'All approvals complete' if data.totalPending == 0 else data.totalPending ~ ' approval(s) pending' }}</h3>
+<p class="muted">HOD approval: {{ 'Granted' ~ (' on ' ~ st.hodApproval.approvedAt|date if st.hodApproval.approvedAt else '') if st.hodApproval.approved else 'Not granted' }}</p></div>
+<a class="btn btn-ghost btn-sm" href="/status/{{ st.rollNumber|urlencode }}" target="_blank" rel="noopener">Student view ↗</a></div>
+{% if data.pendingApprovals %}
+<form method="post" action="/hod/requests/force-approve" class="js-force">{{ m.csrf() }}<input type="hidden" name="next" value="{{ request.url.path }}">
+{% for g in data.pendingApprovals %}<section class="card"><div class="card-head"><h3>{{ g.facultyName }}</h3><span class="muted">{{ g.requests|length }} pending</span></div>
+<div class="table-wrap"><table><thead><tr><th class="ctr"><span class="sr">Select</span></th><th>Subject / objective</th><th>Status</th><th>Faculty remark</th></tr></thead><tbody>
+{% for r in g.requests %}<tr><td class="ctr"><input class="chk" type="checkbox" name="requestIds" value="{{ r.id }}" aria-label="Select {{ r.subjectName }}"></td><td><strong>{{ r.subjectName }}</strong><br><small class="muted">{{ r.subjectCode }}</small></td><td>{{ m.pill(r.status) }}</td><td>{{ r.facultyNote or '–' }}</td></tr>{% endfor %}</tbody></table></div></section>{% endfor %}
+<div class="sticky-bar"><span class="muted">Force-approve overrides the responsible faculty. Use sparingly.</span>
+<button class="btn btn-primary" data-confirm="Force approve the selected requests?">Force approve selected</button></div></form>
+{% endif %}
+{% if status %}<h2 class="sub-h">Complete clearance record</h2>{{ status_tables(status) }}{% endif %}
+{% endblock %}

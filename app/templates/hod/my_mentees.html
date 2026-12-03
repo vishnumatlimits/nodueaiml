@@ -1,0 +1,15 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}My mentee approvals{% endblock %}
+{% block heading %}My mentee approvals{% endblock %}
+{% block lead %}Mentor objectives for the students you mentor.{% endblock %}
+{% block head_actions %}
+<form method="post" action="/hod/requests/generate-mentor-subjects">{{ m.csrf() }}{{ m.next_field() }}<button class="btn btn-ghost btn-sm">Generate requests</button></form>
+<form method="post" action="/hod/requests/approve-all-mentee">{{ m.csrf() }}{{ m.next_field() }}<button class="btn btn-primary btn-sm" data-confirm="Approve all pending mentee requests?">Approve all</button></form>
+{% endblock %}
+{% block body %}
+{% if not groups %}{{ m.empty('No mentee requests yet.') }}{% else %}{{ m.filter_box() }}
+{% for g in groups %}<section class="card"><div class="card-head"><h3>{{ g.subjectName }}</h3></div>
+{% for y in g.years %}<details open class="grp"><summary>Year {{ y.year }}</summary>
+{% for sec in y.sections %}{% for d in sec.departments %}<h4 class="sub">Section {{ sec.section }} · {{ d.department }}</h4>{{ m.toggle_rows(d.rows, 'hod') }}{% endfor %}{% endfor %}</details>{% endfor %}</section>{% endfor %}{% endif %}
+{% endblock %}

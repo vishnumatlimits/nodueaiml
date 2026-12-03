@@ -1,0 +1,42 @@
+{%- import 'partials/macros.html' as m with context -%}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>{% block title %}{{ app_name }}{% endblock %} · MITS</title>
+  <link rel="icon" href="/static/img/logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body class="{% block body_class %}{% endblock %}">
+<a class="skip" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="topbar-in">
+    {% if user %}<button class="icon-btn only-mobile" data-toggle-sidebar aria-label="Toggle navigation">{{ m.icon('menu') }}</button>{% endif %}
+    <a href="/" class="brand" aria-label="NoDue home"><img src="/static/img/logo.jpg" alt="MITS"><span class="brand-text"><b>NoDue</b><small>CSE (AI &amp; ML)</small></span></a>
+    <nav class="top-links" aria-label="Primary">
+      <a href="/" class="{{ 'on' if path == '/' }}">Check status</a>
+      {% if user %}
+        <a href="{{ '/hod' if is_hod else '/faculty' }}" class="{{ 'on' if path.startswith(('/hod','/faculty')) }}">Dashboard</a>
+      {% else %}<a href="/login" class="{{ 'on' if path == '/login' }}">Staff login</a>{% endif %}
+    </nav>
+    {% if user %}
+    <div class="usermenu">
+      <div class="who"><b>{{ user.name }}</b><small>{{ 'Head of Department' if is_hod else 'Faculty' }}</small></div>
+      <form method="post" action="/logout">{{ m.csrf() }}<button class="btn btn-ghost btn-sm" title="Sign out">{{ m.icon('logout') }}<span>Sign out</span></button></form>
+    </div>{% endif %}
+  </div>
+</header>
+{% block shell %}
+<main id="main" class="page">{% block content %}{% endblock %}</main>
+{% endblock %}
+<footer class="footer">NoDue · Department of CSE (AI &amp; ML) · MITS © 2026 · Architecture by Vishnu – CSN, Shannu – CSM</footer>
+<div id="toasts" class="toasts" aria-live="polite">
+  {% for f in flashes %}<div class="toast {{ f.level }}" role="status">{{ f.message }}</div>{% endfor %}
+</div>
+<script src="/static/js/app.js" defer></script>
+</body>
+</html>

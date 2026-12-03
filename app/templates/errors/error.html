@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="hero-error"><div class="code">{{ code }}</div><h1>{{ title }}</h1><p class="lead">{{ detail }}</p>
+<p><a class="btn btn-primary" href="/">Back to home</a> <a class="btn btn-ghost" href="javascript:history.back()">Go back</a></p></section>
+{% endblock %}

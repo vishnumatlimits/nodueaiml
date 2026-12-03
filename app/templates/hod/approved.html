@@ -1,0 +1,10 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}HOD-approved students{% endblock %}
+{% block heading %}HOD-approved students{% endblock %}
+{% block lead %}Students who have received the final no-due approval.{% endblock %}
+{% block body %}
+{% if not items %}{{ m.empty('No students have been approved yet.') }}{% else %}{{ m.filter_box('Search by roll number, name or department') }}
+<section class="card"><div class="table-wrap"><table><thead><tr><th>Roll no.</th><th>Name</th><th>Dept</th><th>Year</th><th>Sec</th><th>Approved</th><th>By</th><th></th></tr></thead><tbody>
+{% for it in items %}<tr class="filter-row" data-search="{{ (it.rollNumber ~ ' ' ~ it.name ~ ' ' ~ it.department)|lower }}"><td><strong>{{ it.rollNumber }}</strong></td><td>{{ it.name }}</td><td>{{ it.department }}</td><td>{{ it.year }}</td><td>{{ it.section }}</td><td>{{ it.approvedAt|date or '–' }}</td><td>{{ it.approvedBy or '–' }}</td><td><a class="btn btn-ghost btn-sm" href="/hod/clearance/{{ it.rollNumber|urlencode }}">Open</a></td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endblock %}

@@ -1,0 +1,51 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Subjects &amp; allotments{% endblock %}
+{% block heading %}Subjects &amp; allotments{% endblock %}
+{% block lead %}Define subject offerings, allot students and keep approval requests in sync.{% endblock %}
+{% macro subject_fields() %}
+<div class="grid2 tight"><label class="field"><span>Subject code</span><input name="subjectCode" required></label><label class="field"><span>Subject name</span><input name="subjectName" required></label>
+<label class="field"><span>Branch(es)</span><input name="branches" placeholder="CSE, CSM (comma separated)"></label>
+<label class="field"><span>Default faculty</span>{{ m.faculty_select('facultyIds', faculties, blank='None') }}</label>
+<label class="field"><span>Year</span><select name="year"><option value="">–</option>{% for y in ['I','II','III','IV'] %}<option>{{ y }}</option>{% endfor %}</select></label>
+<label class="field"><span>Semester</span><input name="semester" placeholder="I"></label></div>
+{{ m.section_rows(faculties) }}
+{% endmacro %}
+{% block body %}
+<section class="card"><div class="card-head"><div><h3>Request maintenance</h3><span class="muted">Long jobs run in the background; progress is shown below.</span></div>
+<div class="actions">{{ m.confirm_form('/hod/requests/generate-all', 'Generate missing requests', 'Create missing subject and objective requests for all students?', 'btn-primary') }}
+{{ m.confirm_form('/hod/requests/reset-all-default', 'Reset all to pending', 'Reset ALL subject, mentor and objective requests to pending? Existing approvals will be lost.') }}
+{{ m.confirm_form('/hod/requests/delete-all', 'Delete all requests', 'Delete ALL approval requests from the database? This cannot be undone.') }}</div></div>
+<div class="table-wrap"><table id="task-table"><thead><tr><th>Job</th><th>Status</th><th>Progress</th><th>Last completed</th></tr></thead><tbody>
+{% for t in tasks %}<tr data-task="{{ t.key }}"><td>{{ t.label }}</td><td class="t-state">{{ 'Running…' if t.running else ('Failed' if t.lastError else 'Idle') }}</td><td class="t-prog">{{ t.processedItems }} / {{ t.totalItems }}</td><td class="t-last">{{ '–' if not t.lastCompletedAt else 'done' }}</td></tr>{% endfor %}</tbody></table></div></section>
+
+<div class="grid2">
+<section class="card"><div class="card-head"><h3>Add subject offering</h3></div><form method="post" action="/hod/subjects" class="stack">{{ m.csrf() }}{{ m.next_field() }}{{ subject_fields() }}<button class="btn btn-primary">Save subject</button></form></section>
+<section class="card"><div class="card-head"><h3>Bulk upload subjects</h3></div><p class="muted">Columns: <code>subjectCode, subjectName, branch, year, semester, facultyId</code>.</p>{{ m.upload_form('/hod/subjects/import', '/hod/sample-subjects-csv', 'Subjects CSV') }}</section></div>
+
+<section class="card"><div class="card-head"><div><h3>Partial student allotment</h3><span class="muted">Allot a subject to specific students, a whole section, or a CSV of roll numbers.</span></div></div>
+<div class="grid3">
+<form method="post" action="/hod/student-subject-allocations" class="stack">{{ m.csrf() }}{{ m.next_field() }}<h4>By roll numbers</h4>
+<label class="field"><span>Subject</span>{{ m.subject_select(subjects) }}</label><label class="field"><span>Faculty</span>{{ m.faculty_select('facultyId', faculties, true) }}</label>
+<label class="field"><span>Student roll numbers</span><textarea name="rollNumbers" rows="3" placeholder="21A01, 21A02 or one per line" required></textarea></label>
+<details class="grp"><summary>Optional overrides</summary><div class="grid2 tight"><input name="branch" placeholder="Branch"><input name="year" placeholder="Year"><input name="semester" placeholder="Semester"><input name="section" placeholder="Section"><input name="department" placeholder="Department"></div></details><button class="btn btn-primary btn-sm">Assign selected students</button></form>
+<form method="post" action="/hod/student-subject-allocations/bulk-section" class="stack">{{ m.csrf() }}{{ m.next_field() }}<h4>By section</h4>
+<label class="field"><span>Subject</span>{{ m.subject_select(subjects) }}</label><label class="field"><span>Faculty</span>{{ m.faculty_select('facultyId', faculties, true) }}</label>
+<div class="grid2 tight"><label class="field"><span>Branch</span><input name="branch"></label><label class="field"><span>Year</span><input name="year"></label><label class="field"><span>Semester</span><input name="semester"></label><label class="field"><span>Section</span><input name="section" required></label></div><button class="btn btn-primary btn-sm">Allot section</button></form>
+<form method="post" action="/hod/student-subject-allocations/csv" enctype="multipart/form-data" class="stack">{{ m.csrf() }}{{ m.next_field() }}<h4>From CSV</h4>
+<label class="field"><span>Subject</span>{{ m.subject_select(subjects) }}</label><label class="field"><span>Faculty</span>{{ m.faculty_select('facultyId', faculties, true) }}</label>
+<input type="file" name="csv" accept=".csv,text/csv" required><button class="btn btn-primary btn-sm">Upload</button><a class="link" href="/hod/sample-subject-allocation-csv">Download sample CSV</a></form></div>
+{% if allocations %}<h4 class="sub">Current allotments ({{ allocations|length }})</h4>{{ m.filter_box('Search by roll number, subject or faculty') }}{{ m.select_filters(['year','branch','section']) }}
+<div class="table-wrap"><table><thead><tr><th>Roll no.</th><th>Subject</th><th>Faculty</th><th>Section</th><th></th></tr></thead><tbody>
+{% for a in allocations %}<tr class="filter-row" data-search="{{ (a.studentRollNumber ~ ' ' ~ a.subjectCode ~ ' ' ~ faculty_names.get(a.facultyId, a.facultyId))|lower }}" data-year="{{ a.year }}" data-branch="{{ a.branch }}" data-section="{{ a.section }}"><td>{{ a.studentRollNumber }}</td><td>{{ a.subjectCode }} <small class="muted">{{ a.subjectName }}</small></td><td>{{ faculty_names.get(a.facultyId, a.facultyId) }}</td><td>{{ a.section or '–' }}</td>
+<td>{{ m.confirm_form('/hod/student-subject-allocations/' ~ a._id ~ '/delete', 'Remove', 'Remove this allotment?') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+
+<section class="card"><div class="card-head"><h3>Subjects</h3><span class="badge">{{ subjects|length }}</span></div>{{ m.filter_box('Search by code, name, branch or year') }}{{ m.select_filters(['year','branch','semester']) }}
+<div class="table-wrap"><table><thead><tr><th>Code</th><th>Name</th><th>Branch</th><th>Year</th><th>Sem</th><th>Faculty</th><th></th></tr></thead><tbody>
+{% for s in subjects %}{% set fid = (s.facultyIds or [''])[0] %}<tr class="filter-row" data-search="{{ (s.subjectCode ~ ' ' ~ s.subjectName ~ ' ' ~ (s.branch or '') ~ ' ' ~ (s.year or ''))|lower }}" data-year="{{ s.year }}" data-branch="{{ s.branch }}" data-semester="{{ s.semester }}"><td><strong>{{ s.subjectCode }}</strong></td><td>{{ s.subjectName }}</td><td>{{ s.branch or '–' }}</td><td>{{ s.year or '–' }}</td><td>{{ s.semester or '–' }}</td>
+<td>{{ faculty_names.get(fid, fid) or '–' }}{% if s.sectionFaculty %}<br><small class="muted">+{{ s.sectionFaculty|length }} section override(s)</small>{% endif %}</td>
+<td class="actions"><button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="dlg" data-action="/hod/subjects/{{ s.subjectCode|urlencode }}/update" data-json='{{ {"subjectCode": s.subjectCode, "subjectName": s.subjectName, "branches": s.branch or "", "year": s.year or "", "semester": s.semester or "", "facultyIds": fid, "originalBranch": s.branch or "", "sections": s.sectionFaculty or []}|tojson|forceescape }}'>{{ m.icon('edit') }}<span>Edit</span></button>
+{{ m.confirm_form('/hod/subjects/' ~ s.subjectCode|urlencode ~ '/delete', 'Delete', 'Delete ' ~ s.subjectCode ~ ' and its approval requests?', 'btn-ghost', {'originalBranch': s.branch or ''}) }}</td></tr>{% endfor %}</tbody></table></div></section>
+<dialog id="dlg"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}<input type="hidden" name="originalBranch"><h3>Edit subject</h3>{{ subject_fields() }}
+<div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form></dialog>
+{% endblock %}

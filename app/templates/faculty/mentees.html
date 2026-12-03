@@ -1,0 +1,16 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}My mentees{% endblock %}
+{% block heading %}My mentees{% endblock %}
+{% block lead %}Students assigned to you as mentor.{% endblock %}
+{% block body %}
+<section class="card"><div class="card-head"><h3>Assigned mentees</h3><span class="badge">{{ mentees|length }}</span></div>
+{% if not mentees %}{{ m.empty('No mentees are assigned to you yet.') }}{% else %}
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Roll no.</th><th>Name</th><th>Dept</th><th>Year</th><th>Sec</th><th>Notes</th><th></th></tr></thead><tbody>
+{% for s in mentees %}<tr><td>{{ loop.index }}</td><td><strong>{{ s.rollNumber }}</strong></td><td>{{ s.name }}</td><td>{{ s.department or s.branch or '–' }}</td><td>{{ s.year or '–' }}</td><td>{{ s.section or '–' }}</td><td>{{ s.mentorNotes or '–' }}</td>
+<td><a class="btn btn-ghost btn-sm" href="/status/{{ s.rollNumber|urlencode }}" target="_blank" rel="noopener">View status ↗</a></td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+{% if rows %}<section class="card"><div class="card-head"><h3>Mentor approvals</h3><div class="actions"><button type="button" class="btn btn-ghost btn-sm" data-backup-toggles>Backup save all</button>
+<form method="post" action="/faculty/requests/approve-all" class="js-bulk">{{ m.csrf() }}{{ m.next_field() }}<input type="hidden" name="scope" value="mentor"><input type="hidden" name="bulkAction" value="approve"><button class="btn btn-primary btn-sm" data-confirm="Approve all mentee mentor requests?">Approve all mentee mentor requests</button></form>
+<a class="btn btn-ghost btn-sm" href="/faculty/mentor-approvals">Grouped view →</a></div></div>
+{{ m.filter_box() }}{{ m.select_filters(['department','year','section']) }}{{ m.toggle_rows(rows, 'faculty') }}</section>{% endif %}
+{% endblock %}

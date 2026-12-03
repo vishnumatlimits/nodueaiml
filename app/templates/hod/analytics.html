@@ -1,0 +1,11 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}HOD analytics{% endblock %}
+{% block heading %}Approval analytics{% endblock %}
+{% block lead %}Department-wide clearance progress across subject, mentor and objective approvals.{% endblock %}
+{% block body %}{{ m.analytics_block(analytics, true) }}
+<div class="grid3">
+  <a class="card tile" href="/hod/clearance"><h3>Clearance by class</h3><p class="muted">Review a student and grant the final approval.</p></a>
+  <a class="card tile" href="/hod/manage/subjects"><h3>Subjects &amp; allotments</h3><p class="muted">Generate and maintain approval requests.</p></a>
+  <a class="card tile" href="/hod/approved"><h3>HOD-approved students</h3><p class="muted">Everyone who has been cleared.</p></a>
+</div>{% endblock %}

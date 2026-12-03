@@ -1,0 +1,20 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Objective approvals{% endblock %}
+{% block heading %}Objective approvals{% endblock %}
+{% block lead %}Objectives such as NASSCOM, each owned by one faculty member.{% endblock %}
+{% block head_actions %}{{ m.confirm_form('/hod/requests/generate-objective-approvals', 'Generate requests', 'Generate objective approvals for all students?', 'btn-primary') }}
+{{ m.confirm_form('/hod/requests/delete-objective-approvals', 'Delete all requests', 'Delete ALL objective requests? This cannot be undone.') }}{% endblock %}
+{% block body %}
+<section class="card narrow"><div class="card-head"><h3>New objective</h3></div><form method="post" action="/hod/objective-approvals" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+<label class="field"><span>Name</span><input name="name" required></label><label class="field"><span>Approving faculty</span>{{ m.faculty_select('facultyId', faculties, true) }}</label>{{ m.year_checks() }}
+<button class="btn btn-primary">Create objective</button></form></section>
+<section class="card"><div class="card-head"><h3>Objectives</h3></div>
+{% if not objectives %}{{ m.empty('No objective approvals yet.') }}{% else %}<div class="table-wrap"><table><thead><tr><th>Name</th><th>Faculty</th><th>Years</th><th></th></tr></thead><tbody>
+{% for o in objectives %}<tr><td>{{ o.name }}</td><td>{{ faculty_names.get(o.facultyId, o.facultyId) }}</td><td>{{ o.years|join(', ') if o.years else 'All' }}</td><td class="actions">
+<button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="dlg" data-action="/hod/objective-approvals/{{ o._id }}/update" data-json='{{ {"name": o.name, "facultyId": o.facultyId}|tojson|forceescape }}'>{{ m.icon('edit') }}<span>Edit</span></button>
+{{ m.confirm_form('/hod/objective-approvals/' ~ o._id ~ '/delete', 'Delete', 'Delete this objective and its requests?') }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</section>
+<dialog id="dlg"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}<h3>Edit objective</h3><label class="field"><span>Name</span><input name="name" required></label>
+<label class="field"><span>Approving faculty</span>{{ m.faculty_select('facultyId', faculties, true) }}</label>
+<div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form></dialog>
+{% endblock %}

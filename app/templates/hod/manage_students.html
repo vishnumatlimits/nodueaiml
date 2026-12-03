@@ -1,0 +1,28 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Manage students{% endblock %}
+{% block heading %}Students{% endblock %}
+{% block lead %}Add, import and edit student records.{% endblock %}
+{% macro fields() %}
+<div class="grid2 tight"><label class="field"><span>Branch</span><input name="branch" placeholder="CSM"></label><label class="field"><span>Department</span><input name="department" placeholder="CSE (AI &amp; ML)"></label>
+<label class="field"><span>Year</span><select name="year"><option value="">–</option>{% for y in ['I','II','III','IV'] %}<option>{{ y }}</option>{% endfor %}</select></label>
+<label class="field"><span>Semester</span><input name="semester" placeholder="I"></label><label class="field"><span>Section</span><input name="section"></label>
+<label class="field"><span>Mentor</span>{{ m.faculty_select('mentorFacultyId', faculties, blank='No mentor') }}</label></div>
+<label class="field"><span>Mentor notes</span><input name="mentorNotes"></label>
+{% endmacro %}
+{% block body %}
+<div class="grid2">
+<section class="card"><div class="card-head"><h3>Add / update student</h3></div><form method="post" action="/hod/students" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+<div class="grid2 tight"><label class="field"><span>Roll number</span><input name="rollNumber" required></label><label class="field"><span>Name</span><input name="name" required></label></div>{{ fields() }}
+<button class="btn btn-primary">Save student</button></form></section>
+<section class="card"><div class="card-head"><h3>Bulk import</h3></div><p class="muted">Columns: <code>rollNumber, name, branch, department, year, semester, section, mentorFacultyId</code>. Existing roll numbers are updated.</p>
+{{ m.upload_form('/hod/students/import', '/hod/sample-students-csv', 'Students CSV') }}</section></div>
+<section class="card"><div class="card-head"><h3>Student list</h3><span class="badge">{{ students|length }}</span></div>{{ m.filter_box('Search by roll number or name') }}{{ m.select_filters(['branch','year','section']) }}
+<div class="table-wrap"><table><thead><tr><th>Roll no.</th><th>Name</th><th>Dept</th><th>Year</th><th>Sem</th><th>Sec</th><th>Mentor</th><th></th></tr></thead><tbody>
+{% for s in students %}<tr class="filter-row" data-search="{{ (s.rollNumber ~ ' ' ~ s.name)|lower }}" data-branch="{{ s.branch }}" data-year="{{ s.year }}" data-section="{{ s.section }}"><td><strong>{{ s.rollNumber }}</strong></td><td>{{ s.name }}</td><td>{{ s.department or s.branch or '–' }}</td><td>{{ s.year or '–' }}</td><td>{{ s.semester or '–' }}</td><td>{{ s.section or '–' }}</td><td>{{ s.mentorFacultyId or '–' }}</td>
+<td class="actions"><button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="dlg" data-action="/hod/students/{{ s.rollNumber|urlencode }}/update" data-json='{{ {"rollNumber": s.rollNumber, "name": s.name, "branch": s.branch or "", "department": s.department or "", "year": s.year or "", "semester": s.semester or "", "section": s.section or "", "mentorFacultyId": s.mentorFacultyId or "", "mentorNotes": s.mentorNotes or ""}|tojson|forceescape }}'>{{ m.icon('edit') }}<span>Edit</span></button>
+{{ m.confirm_form('/hod/students/' ~ s.rollNumber|urlencode ~ '/delete', 'Delete', 'Delete ' ~ s.rollNumber ~ ' and all their approval requests?') }}</td></tr>{% endfor %}</tbody></table></div></section>
+<dialog id="dlg"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}<h3>Edit student</h3>
+<div class="grid2 tight"><label class="field"><span>Roll number</span><input name="rollNumber" required></label><label class="field"><span>Name</span><input name="name" required></label></div>{{ fields() }}
+<div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form></dialog>
+{% endblock %}

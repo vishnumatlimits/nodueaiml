@@ -1,0 +1,17 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Objective approvals{% endblock %}
+{% block heading %}Objective approvals{% endblock %}
+{% block lead %}Objectives (for example NASSCOM) assigned to you by the HOD.{% endblock %}
+{% block body %}
+{% if not groups %}{{ m.empty('No objective approvals are assigned to you.') }}{% else %}
+{{ m.filter_box() }}
+{% for g in groups %}
+<section class="card"><div class="card-head"><div><h3>{{ g.name }}</h3><span class="muted">{{ g.rows|length }} students{% if g.years %} · Years {{ g.years|join(', ') }}{% endif %}</span></div>
+  <div class="actions"><button type="button" class="btn btn-sm btn-ghost" data-backup-toggles>Backup save all</button>{% for act,label,cls in [('approve','Approve all','btn-primary'),('revoke','Revoke all','btn-ghost')] %}
+  <form method="post" action="/faculty/requests/approve-all" class="js-bulk">{{ m.csrf() }}{{ m.next_field() }}<input type="hidden" name="scope" value="objective"><input type="hidden" name="objectiveCode" value="{{ g.scopeCode }}"><input type="hidden" name="bulkAction" value="{{ act }}"><button class="btn btn-sm {{ cls }}" data-confirm="{{ label }} for {{ g.name }}?">{{ label }}</button></form>{% endfor %}</div></div>
+  {% for y in g.grouped %}<details open class="grp"><summary>Year {{ y.year }}</summary>
+    {% for sec in y.sections %}{% for d in sec.departments %}<h4 class="sub">Section {{ sec.section }} · {{ d.department }}</h4>{{ m.toggle_rows(d.rows, 'faculty') }}{% endfor %}{% endfor %}</details>
+  {% else %}{{ m.empty('No requests generated yet.') }}{% endfor %}
+</section>{% endfor %}{% endif %}
+{% endblock %}

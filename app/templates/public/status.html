@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% from 'partials/status_tables.html' import status_tables as st_tables with context %}
+{% block title %}No-Due status · {{ data.rollNumber }}{% endblock %}
+{% block content %}
+<nav class="crumbs wide">{% for label, href in crumbs %}{% if href %}<a href="{{ href }}">{{ label }}</a>{% else %}<span>{{ label }}</span>{% endif %}{% if not loop.last %}<span>›</span>{% endif %}{% endfor %}</nav>
+<div id="status-root" data-roll="{{ data.rollNumber }}">
+  {% set st = data.student %}{% set hod = st.hodApproval.approved %}
+  <section class="card status-hero {{ 'ok' if hod else 'warn' }}">
+    <div><h1>{{ st.name }}</h1>
+      <p class="muted">{{ data.rollNumber }}{% if st.branch %} · {{ st.branch }}{% endif %}{% if st.year %} · Year {{ st.year }}{% endif %}{% if st.semester %} · Sem {{ st.semester }}{% endif %}{% if st.section %} · Sec {{ st.section }}{% endif %}</p></div>
+    <div class="verdict"><span class="pill big {{ 'ok' if hod else 'pending' }}">{{ '✓ HOD approved' if hod else 'Pending HOD approval' }}</span>
+      {% if hod and st.hodApproval.approvedAt %}<small>on {{ st.hodApproval.approvedAt|date }}</small>{% endif %}</div>
+  </section>
+
+  {{ st_tables(data) }}
+  <p class="hint center">This page refreshes automatically when approvals change.</p>
+</div>
+{% endblock %}

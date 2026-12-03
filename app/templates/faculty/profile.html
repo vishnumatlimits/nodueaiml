@@ -1,0 +1,6 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Profile{% endblock %}
+{% block heading %}Profile{% endblock %}
+{% block lead %}Update your display name, faculty ID or password.{% endblock %}
+{% block body %}{{ m.profile_form(me, action) }}{% endblock %}

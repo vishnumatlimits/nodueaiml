@@ -1,0 +1,11 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Subject approvals{% endblock %}
+{% block heading %}{{ 'Subject: ' ~ single if single else 'Subject approvals' }}{% endblock %}
+{% block lead %}Tick each assignment as a student clears it — changes save instantly.{% endblock %}
+{% block head_actions %}{% if not single %}<span class="badge">{{ groups|length }} subject{{ 's' if groups|length != 1 }}</span>{% endif %}{% endblock %}
+{% block body %}
+{% if not groups %}{{ m.empty('No subject approvals have been assigned to you yet.') }}{% else %}
+{{ m.filter_box() }}
+{% for g in groups %}{{ m.subject_group(g) }}{% endfor %}{% endif %}
+{% endblock %}

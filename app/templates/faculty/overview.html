@@ -1,0 +1,18 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Faculty overview{% endblock %}
+{% block heading %}Welcome, {{ me.name }}{% endblock %}
+{% block lead %}Your approval workload at a glance.{% endblock %}
+{% block body %}
+{{ m.analytics_block(analytics) }}
+<details class="card"><summary>Open actionable pending list ({{ pending|length }})</summary>
+{% if not pending %}<p class="muted">No general pending requests require review right now.</p>{% else %}
+<div class="table-wrap"><table><thead><tr><th>Student</th><th>Department</th><th>Reason</th><th>Actions</th></tr></thead><tbody>
+{% for r in pending %}<tr><td><strong>{{ r.studentName }}</strong><br><small class="muted">{{ r.rollNumber or '–' }}</small></td><td>{{ r.department or '–' }}</td><td>{{ r.reason or '–' }}</td>
+<td class="actions">{% for act,label,cls in [('approve','Approve','btn-primary'),('deny','Deny','btn-ghost')] %}<form method="post" action="/faculty/requests/{{ r.id }}/{{ act }}" class="inline-form">{{ m.csrf() }}<input type="hidden" name="next" value="/faculty"><button class="btn btn-sm {{ cls }}">{{ label }}</button></form>{% endfor %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}</details>
+<div class="grid3">
+  <a class="card tile" href="/faculty/subjects"><h3>Subject approvals</h3><p class="muted">Clear assignments for your classes.</p></a>
+  <a class="card tile" href="/faculty/mentor-approvals"><h3>Mentor approvals</h3><p class="muted">Sign off mentee objectives.</p></a>
+  <a class="card tile" href="/faculty/objectives"><h3>Objective approvals</h3><p class="muted">Approve objectives you own.</p></a>
+</div>
+{% endblock %}

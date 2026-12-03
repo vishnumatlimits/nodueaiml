@@ -1,0 +1,9 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}My subject approvals{% endblock %}
+{% block heading %}My subject approvals{% endblock %}
+{% block lead %}Subjects where you are the assigned faculty.{% endblock %}
+{% block body %}
+{% if not groups %}{{ m.empty('No subject approvals are assigned to you.') }}{% else %}{{ m.filter_box() }}
+{% for g in groups %}{{ m.subject_group(g) }}{% endfor %}{% endif %}
+{% endblock %}

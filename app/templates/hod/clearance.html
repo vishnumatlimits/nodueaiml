@@ -1,0 +1,18 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Clearance by class{% endblock %}
+{% block heading %}Clearance by class{% endblock %}
+{% block lead %}Department → year → section. Open a student to see what is still pending.{% endblock %}
+{% block body %}
+<form class="search-card" method="get" action="/hod/clearance"><label for="roll" class="sr">Roll number</label>{{ m.icon('search') }}<input id="roll" name="roll" placeholder="Search a student by roll number" autocomplete="off"><button class="btn btn-primary">Open clearance</button></form>
+{% if not tree %}{{ m.empty('No students available.') }}{% else %}
+<label class="field search">{{ m.icon('search') }}<input type="search" class="js-filter" placeholder="Search by roll number or name"></label>
+{% for d in tree %}<details class="card grp-card" open><summary><span>{{ d.department }}</span><span class="badge">{{ d.count }} students</span></summary>
+{% for y in d.years %}<details class="grp" open><summary>Year {{ y.year }} <span class="badge">{{ y.count }}</span></summary>
+{% for sec in y.sections %}<h4 class="sub">Section {{ sec.section }}</h4>
+<ul class="rows">{% for st in sec.students %}
+<li class="filter-row" data-search="{{ (st.rollNumber ~ ' ' ~ st.name)|lower }}">
+  <a href="/hod/clearance/{{ st.rollNumber|urlencode }}"><strong>{{ st.rollNumber }}</strong> <span class="muted">{{ st.name }}</span></a>
+  <span>{{ m.pill('Approved' if st.approvalStatus == 'Approved' else 'Pending') }}{% if st.hodApproved %} <span class="pill ok">HOD ✓</span>{% endif %}</span></li>{% endfor %}</ul>
+{% endfor %}</details>{% endfor %}</details>{% endfor %}{% endif %}
+{% endblock %}

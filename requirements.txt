@@ -1,0 +1,9 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+jinja2>=3.1
+python-multipart>=0.0.9
+itsdangerous>=2.2
+pymongo>=4.8
+bcrypt>=4.1
+pydantic-settings>=2.4
+msal>=1.30

@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block shell %}
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    {% if is_hod %}
+      {% for group, items in hod_nav %}
+        <div class="nav-group">{{ group }}</div>
+        {% for label, href, ico in items %}
+          <a href="{{ href }}" class="nav-link {{ 'active' if (path == href or (href != '/hod' and path.startswith(href ~ '/'))) }}">{{ m.icon(ico) }}<span>{{ label }}</span></a>
+        {% endfor %}
+      {% endfor %}
+    {% else %}
+      <div class="nav-group">Faculty workspace</div>
+      {% for label, href, ico in faculty_nav %}
+        <a href="{{ href }}" class="nav-link {{ 'active' if (path == href or (href not in ('/faculty','/faculty/subjects') and path.startswith(href))) }}">{{ m.icon(ico) }}<span>{{ label }}</span></a>
+      {% endfor %}
+      {% if nav_subjects %}
+        <div class="nav-group">Your subjects</div>
+        {% for sub in nav_subjects %}
+          <a href="/faculty/subjects/{{ sub.code|urlencode }}" class="nav-link sub {{ 'active' if path == '/faculty/subjects/' ~ sub.code|urlencode }}" title="{{ sub.name }}"><b>{{ sub.code }}</b><span>{{ sub.name }}</span></a>
+        {% endfor %}
+      {% endif %}
+    {% endif %}
+  </aside>
+  <div class="scrim" data-toggle-sidebar></div>
+  <main id="main" class="content">
+    {% if crumbs %}<nav class="crumbs" aria-label="Breadcrumb">
+      {% for label, href in crumbs %}{% if href %}<a href="{{ href }}">{{ label }}</a>{% else %}<span {{ 'aria-current=page' if loop.last }}>{{ label }}</span>{% endif %}{% if not loop.last %}<span aria-hidden="true">›</span>{% endif %}{% endfor %}
+    </nav>{% endif %}
+    <div class="page-head">
+      <div><h1>{% block heading %}{% endblock %}</h1><p class="lead">{% block lead %}{% endblock %}</p></div>
+      <div class="actions">{% block head_actions %}{% endblock %}</div>
+    </div>
+    {% block body %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

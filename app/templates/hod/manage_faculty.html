@@ -1,0 +1,31 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Manage faculty{% endblock %}
+{% block heading %}Faculty{% endblock %}
+{% block lead %}Create accounts, change roles and reset passwords.{% endblock %}
+{% block body %}
+<div class="grid2">
+<section class="card"><div class="card-head"><h3>Add faculty</h3></div>
+<form method="post" action="/hod/faculty" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+<label class="field"><span>Name</span><input name="name" required></label>
+<label class="field"><span>Faculty ID</span><input name="facultyId" required></label>
+<label class="field"><span>Temporary password</span><input name="password" type="password" autocomplete="new-password" required></label>
+<label class="field"><span>Department</span><input name="department" required></label>
+<label class="field"><span>Role</span><select name="role"><option value="faculty">Faculty</option><option value="hod">HOD</option></select></label>
+<button class="btn btn-primary">Add faculty</button></form></section>
+<section class="card"><div class="card-head"><h3>Bulk upload</h3></div>
+<p class="muted">Columns: <code>name, facultyId, password, department, role</code>. The whole file is validated first — nothing is saved if any row is invalid.</p>
+{{ m.upload_form('/hod/faculty/import', '/hod/sample-faculty-csv', 'Faculty CSV') }}</section></div>
+<section class="card"><div class="card-head"><h3>Faculty list</h3><span class="badge">{{ faculties|length }}</span></div>
+{{ m.filter_box('Search by name, ID or department') }}
+<div class="table-wrap"><table><thead><tr><th>ID</th><th>Name</th><th>Department</th><th>Role</th><th></th></tr></thead><tbody>
+{% for f in faculties %}<tr class="filter-row" data-search="{{ (f.facultyId ~ ' ' ~ f.name ~ ' ' ~ f.department)|lower }}"><td><strong>{{ f.facultyId }}</strong></td><td>{{ f.name }}</td><td>{{ f.department }}</td><td><span class="pill {{ 'ok' if f.role == 'hod' else 'pending' }}">{{ f.role|upper }}</span></td>
+<td class="actions"><button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="dlg" data-action="/hod/faculty/{{ f.facultyId|urlencode }}/update" data-json='{{ {"name": f.name, "department": f.department, "role": f.role}|tojson|forceescape }}'>{{ m.icon('edit') }}<span>Edit</span></button>
+{{ m.confirm_form('/hod/faculty/' ~ f.facultyId|urlencode ~ '/delete', 'Delete', 'Delete ' ~ f.name ~ '?') }}</td></tr>{% endfor %}</tbody></table></div></section>
+<dialog id="dlg"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}<h3>Edit faculty</h3>
+<label class="field"><span>Name</span><input name="name"></label><label class="field"><span>Department</span><input name="department"></label>
+<label class="field"><span>New faculty ID</span><input name="newFacultyId" placeholder="Leave blank to keep"></label>
+<label class="field"><span>New password</span><input name="password" type="password" placeholder="Leave blank to keep" autocomplete="new-password"></label>
+<label class="field"><span>Role</span><select name="role"><option value="faculty">Faculty</option><option value="hod">HOD</option></select></label>
+<div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div></form></dialog>
+{% endblock %}
