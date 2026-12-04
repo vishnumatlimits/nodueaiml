@@ -118,6 +118,54 @@ def test_hod_clearance_search_and_full_record(seeded):
     assert "Search a student by roll number" in seeded.get("/hod/clearance").text
 
 
+def test_clearance_category_drilldown(seeded):
+    login(seeded, "HOD1", "hodpass")
+
+    departments = seeded.get("/hod/clearance").text
+    assert "CSE" in departments and "Asha" not in departments and "Ravi" not in departments
+
+    years = seeded.get("/hod/clearance/category/CSE").text
+    assert "Year II" in years and "Asha" not in years
+
+    sections = seeded.get("/hod/clearance/category/CSE/year/II").text
+    assert "Section A" in sections and "Asha" not in sections
+
+    students = seeded.get("/hod/clearance/category/CSE/year/II/section/A").text
+    assert "Asha" in students and "Ravi" not in students
+    assert seeded.get("/hod/clearance/category/CSE/year/NOPE").status_code == 404
+
+
+def test_subject_approval_category_and_year_section_filter(seeded):
+    tok = login(seeded)
+
+    categories = seeded.get("/faculty/subjects").text
+    assert "Programming" in categories and "Asha" not in categories and "Ravi" not in categories
+
+    year = seeded.get("/faculty/subjects/CS101?year=II").text
+    assert "Select section" in year and "Asha" not in year and "Ravi" not in year
+
+    section = seeded.get("/faculty/subjects/CS101?year=II&section=A").text
+    assert "Asha" in section and "Ravi" not in section
+
+    db.requests().update_many({"subjectCode": "CS101"}, {"$set": {"facultyId": "HOD1"}})
+    seeded.post("/logout", data={"csrf_token": tok})
+    login(seeded, "HOD1", "hodpass")
+    hod_categories = seeded.get("/hod/approvals/subjects").text
+    assert "Programming" in hod_categories and "Asha" not in hod_categories
+    hod_section = seeded.get("/hod/approvals/subjects/CS101?year=II&section=B").text
+    assert "Ravi" in hod_section and "Asha" not in hod_section
+
+
+def test_management_and_approval_groups_start_collapsed(seeded):
+    login(seeded, "HOD1", "hodpass")
+    students = seeded.get("/hod/manage/students").text
+    assert "<details class=\"card\"><summary><span>Student list</span>" in students
+    subjects = seeded.get("/hod/manage/subjects").text
+    assert "<details class=\"card\"><summary><span>Subjects</span>" in subjects
+    mentees = seeded.get("/hod/approvals/mentees").text
+    assert "<details open" not in mentees
+
+
 def test_hod_clearance_omits_requests_for_reassigned_subjects(seeded):
     db.upsert(db.subjects(), {"subjectCode": "HR101", "branch": "CSM"}, {
         "subjectCode": "HR101", "subjectName": "HR Analytics", "branch": "CSM", "branches": ["CSM"],
@@ -164,7 +212,7 @@ def test_faculty_extras_and_misc(seeded):
     login(seeded)
     page = seeded.get("/faculty").text
     assert "Open actionable pending list (1)" in page and "Library dues" in page
-    assert "Backup save all" in seeded.get("/faculty/subjects").text
+    assert "Backup save all" in seeded.get("/faculty/subjects/CS101?year=II&section=A").text
     db.mentor_subjects().insert_one({"code": "fb", "name": "Feedback", "years": []})
     sync.ensure_mentor_requests_for_faculty("FAC2")
     seeded.post("/logout", data={"csrf_token": seeded.get("/faculty").text.split('csrf-token" content="')[1].split('"')[0]})

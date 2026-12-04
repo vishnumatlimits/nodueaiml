@@ -1,6 +1,8 @@
 """HOD console: analytics, own approvals, student clearance, and approval actions."""
 from __future__ import annotations
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
 
@@ -41,6 +43,17 @@ def my_subjects(request: Request, _: dict = Depends(require_hod)):
     return _page(request, "hod/my_subjects.html", [("My subject approvals", None)], groups=ws.hod_subject_groups(_me(request)))
 
 
+@router.get("/approvals/subjects/{code}")
+def my_subject_detail(request: Request, code: str, year: str = "", section: str = "",
+                      _: dict = Depends(require_hod)):
+    groups = [g for g in ws.hod_subject_groups(_me(request)) if g["subjectCode"] == code]
+    if not groups:
+        raise HTTPException(404, "Subject not found among your approvals.")
+    return _page(request, "hod/my_subjects.html",
+                 [("My subject approvals", "/hod/approvals/subjects"), (code, None)],
+                 groups=groups, single=code, **ws.subject_category_view(groups[0], year, section))
+
+
 @router.get("/approvals/mentees")
 def my_mentees(request: Request, _: dict = Depends(require_hod)):
     me = _me(request)
@@ -53,6 +66,43 @@ def clearance(request: Request, roll: str = "", _: dict = Depends(require_hod)):
     if s(roll):  # the "search by roll number" box
         return go(f"/hod/clearance/{s(roll).upper()}")
     return _page(request, "hod/clearance.html", [("Clearance by class", None)], tree=ws.students_by_department())
+
+
+@router.get("/clearance/category/{department}")
+def clearance_department(request: Request, department: str, _: dict = Depends(require_hod)):
+    selected = next((item for item in ws.students_by_department() if item["department"] == department), None)
+    if not selected:
+        raise HTTPException(404, "Department not found.")
+    return _page(request, "hod/clearance_department.html",
+                 [("Clearance by class", "/hod/clearance"), (department, None)], department=selected)
+
+
+@router.get("/clearance/category/{department}/year/{year}")
+def clearance_year(request: Request, department: str, year: str, _: dict = Depends(require_hod)):
+    selected = next((item for item in ws.students_by_department() if item["department"] == department), None)
+    year_data = next((item for item in selected["years"] if item["year"] == year), None) if selected else None
+    if not selected or not year_data:
+        raise HTTPException(404, "Department or year not found.")
+    return _page(request, "hod/clearance_year.html",
+                 [("Clearance by class", "/hod/clearance"),
+                  (department, f"/hod/clearance/category/{quote(department, safe='')}"), (f"Year {year}", None)],
+                 department=selected, year_data=year_data)
+
+
+@router.get("/clearance/category/{department}/year/{year}/section/{section}")
+def clearance_section(request: Request, department: str, year: str, section: str,
+                      _: dict = Depends(require_hod)):
+    selected = next((item for item in ws.students_by_department() if item["department"] == department), None)
+    year_data = next((item for item in selected["years"] if item["year"] == year), None) if selected else None
+    section_data = next((item for item in year_data["sections"] if item["section"] == section), None) if year_data else None
+    if not selected or not year_data or not section_data:
+        raise HTTPException(404, "Department, year, or section not found.")
+    return _page(request, "hod/clearance_section.html",
+                 [("Clearance by class", "/hod/clearance"),
+                  (department, f"/hod/clearance/category/{quote(department, safe='')}"),
+                  (f"Year {year}", f"/hod/clearance/category/{quote(department, safe='')}/year/{quote(year, safe='')}"),
+                  (f"Section {section}", None)],
+                 department=selected, year_data=year_data, section_data=section_data)
 
 
 @router.get("/clearance/{roll}")

@@ -10,6 +10,6 @@
 {% block body %}
 {% if not groups %}{{ m.empty('No mentee requests yet.') }}{% else %}{{ m.filter_box() }}
 {% for g in groups %}<section class="card"><div class="card-head"><h3>{{ g.subjectName }}</h3></div>
-{% for y in g.years %}<details open class="grp"><summary>Year {{ y.year }}</summary>
+{% for y in g.years %}<details class="grp"><summary>Year {{ y.year }}</summary>
 {% for sec in y.sections %}{% for d in sec.departments %}<h4 class="sub">Section {{ sec.section }} · {{ d.department }}</h4>{{ m.toggle_rows(d.rows, 'hod') }}{% endfor %}{% endfor %}</details>{% endfor %}</section>{% endfor %}{% endif %}
 {% endblock %}

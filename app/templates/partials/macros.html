@@ -68,7 +68,7 @@
       <button type="button" class="btn btn-sm btn-ghost" data-backup-save>Backup save all</button>
       {% for act, label, cls in [('approve','Approve all','btn-primary'),('revoke','Revoke all','btn-ghost')] %}
       <form method="post" action="/faculty/requests/approve-all" class="js-bulk">
-        {{ csrf() }}{{ next_field() }}<input type="hidden" name="scope" value="subject"><input type="hidden" name="subjectCode" value="{{ g.subjectCode }}"><input type="hidden" name="bulkAction" value="{{ act }}">
+        {{ csrf() }}<input type="hidden" name="next" value="{{ request.url.path }}{% if request.url.query %}?{{ request.url.query }}{% endif %}"><input type="hidden" name="scope" value="subject"><input type="hidden" name="subjectCode" value="{{ g.subjectCode }}"><input type="hidden" name="bulkAction" value="{{ act }}">
         <button class="btn btn-sm {{ cls }}" data-confirm="{{ label }} for {{ g.subjectName }}?">{{ label }}</button></form>
       {% endfor %}
     </div>

@@ -1,0 +1,11 @@
+{% extends 'layouts/dashboard.html' %}
+{% block title %}{{ department.department }} · Clearance{% endblock %}
+{% block heading %}{{ department.department }}{% endblock %}
+{% block lead %}Select a year to continue to section-level student lists.{% endblock %}
+{% block body %}
+<div class="category-grid">{% for y in department.years %}
+  <a class="card tile category-card" href="/hod/clearance/category/{{ department.department|urlencode }}/year/{{ y.year|urlencode }}">
+    <div><h3>Year {{ y.year }}</h3></div><span class="badge">{{ y.count }} students</span>
+  </a>
+{% endfor %}</div>
+{% endblock %}

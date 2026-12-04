@@ -85,6 +85,35 @@ def hod_subject_groups(me: dict) -> list[dict]:
     return group_subjects(rows)
 
 
+def subject_category_view(group: dict, year: str = "", section: str = "") -> dict:
+    rows = group["rows"]
+    years = sorted({s(row.get("year")) or "No Year" for row in rows}, key=natural_key)
+    selected_year = year if year in years else ""
+    sections = sorted({
+        s(row.get("section")) or "No Section" for row in rows
+        if selected_year and (s(row.get("year")) or "No Year") == selected_year
+    }, key=natural_key)
+    selected_section = section if section in sections else ""
+    selected_rows = [
+        row for row in rows
+        if selected_year and selected_section
+        and (s(row.get("year")) or "No Year") == selected_year
+        and (s(row.get("section")) or "No Section") == selected_section
+    ]
+    return {
+        "year_options": years,
+        "section_options": sections,
+        "selected_year": selected_year,
+        "selected_section": selected_section,
+        "selected_group": {
+            **group,
+            "rows": selected_rows,
+            "totalCount": len(selected_rows),
+            "pendingCount": sum(row.get("status") != APPROVED for row in selected_rows),
+        },
+    }
+
+
 def hod_mentee_groups(me: dict) -> list[dict]:
     rows = sorted((r for r in hod_own_requests(me) if is_mentor_request(r)), key=approval_row_key)
     return group_mentor_requests(rows)

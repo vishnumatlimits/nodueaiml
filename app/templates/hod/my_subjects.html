@@ -1,9 +1,36 @@
 {% extends 'layouts/dashboard.html' %}
 {% import 'partials/macros.html' as m with context %}
-{% block title %}My subject approvals{% endblock %}
-{% block heading %}My subject approvals{% endblock %}
-{% block lead %}Subjects where you are the assigned faculty.{% endblock %}
+{% block title %}{{ 'Subject: ' ~ single if single else 'My subject approvals' }}{% endblock %}
+{% block heading %}{{ 'Subject: ' ~ single if single else 'My subject approvals' }}{% endblock %}
+{% block lead %}{{ 'Select a year and section to view students. Assignment changes save instantly.' if single else 'Select a subject to view its students and approvals.' }}{% endblock %}
 {% block body %}
-{% if not groups %}{{ m.empty('No subject approvals are assigned to you.') }}{% else %}{{ m.filter_box() }}
-{% for g in groups %}{{ m.subject_group(g) }}{% endfor %}{% endif %}
+{% if not groups %}{{ m.empty('No subject approvals are assigned to you.') }}{% elif not single %}
+<div class="category-grid">{% for g in groups %}
+  <a class="card tile category-card" href="/hod/approvals/subjects/{{ g.subjectCode|urlencode }}">
+    <div><h3>{{ g.subjectName }}</h3><span class="muted">{{ g.subjectCode or 'No code' }}</span></div>
+    <span class="badge">{{ g.totalCount }} students</span>
+  </a>
+{% endfor %}</div>
+{% else %}
+<section class="card">
+  <div class="filters">
+    <form method="get" class="row-form">
+      <label class="field"><span>Year</span><select name="year" required>
+        <option value="">Select year</option>{% for year in year_options %}<option value="{{ year }}" {{ 'selected' if selected_year == year }}>{{ year }}</option>{% endfor %}
+      </select></label>
+      <button class="btn btn-ghost btn-sm">Choose year</button>
+    </form>
+    {% if selected_year %}<form method="get" class="row-form">
+      <input type="hidden" name="year" value="{{ selected_year }}">
+      <label class="field"><span>Section</span><select name="section" required>
+        <option value="">Select section</option>{% for section in section_options %}<option value="{{ section }}" {{ 'selected' if selected_section == section }}>{{ section }}</option>{% endfor %}
+      </select></label>
+      <button class="btn btn-primary btn-sm">View students</button>
+    </form>{% endif %}
+  </div>
+</section>
+{% if selected_year and selected_section %}
+  {% if selected_group.rows %}{{ m.subject_group(selected_group) }}{% else %}{{ m.empty('No students found for this year and section.') }}{% endif %}
+{% endif %}
+{% endif %}
 {% endblock %}

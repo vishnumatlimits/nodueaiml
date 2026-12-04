@@ -10,7 +10,7 @@ from ..core.security import AuthRequired, RedirectTo, require_staff, verify_csrf
 from ..core.templating import flash, render
 from ..services import admin, approvals
 from ..services import auth as auth_service
-from ..services.workspace import FacultyWorkspace
+from ..services.workspace import FacultyWorkspace, subject_category_view
 from ..utils import s
 from ._helpers import AssignDep, FormDep, JsonDep, go, go_next, jerr, wants_json
 
@@ -47,17 +47,21 @@ def overview(request: Request, _: dict = Depends(staff_page_user)):
 @router.get("/subjects")
 def subjects(request: Request, _: dict = Depends(staff_page_user)):
     ws = _workspace(request)
-    return _page(request, ws, "faculty/subjects.html", [("Subject approvals", None)], groups=ws.subject_groups, single=None)
+    return _page(request, ws, "faculty/subjects.html", [("Subject approvals", None)],
+                 groups=ws.subject_groups, single=None, year_options=[], section_options=[],
+                 selected_year="", selected_section="", selected_group=None)
 
 
 @router.get("/subjects/{code}")
-def subject_detail(request: Request, code: str, _: dict = Depends(staff_page_user)):
+def subject_detail(request: Request, code: str, year: str = "", section: str = "",
+                   _: dict = Depends(staff_page_user)):
     ws = _workspace(request)
     groups = [g for g in ws.subject_groups if g["subjectCode"] == code]
     if not groups:
         raise HTTPException(404, "Subject not found among your approvals.")
     return _page(request, ws, "faculty/subjects.html",
-                 [("Subject approvals", "/faculty/subjects"), (code, None)], groups=groups, single=code)
+                 [("Subject approvals", "/faculty/subjects"), (code, None)], groups=groups, single=code,
+                 **subject_category_view(groups[0], year, section))
 
 
 @router.get("/mentor-approvals")

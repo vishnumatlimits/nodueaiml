@@ -10,7 +10,7 @@
 <section class="card"><div class="card-head"><h3>{{ g.subjectName }}</h3>
   <div class="actions"><button type="button" class="btn btn-sm btn-ghost" data-backup-toggles>Backup save all</button>{% for act,label,cls in [('approve','Approve all','btn-primary'),('revoke','Revoke all','btn-ghost')] %}
   <form method="post" action="/faculty/requests/approve-all" class="js-bulk">{{ m.csrf() }}{{ m.next_field() }}<input type="hidden" name="scope" value="mentor"><input type="hidden" name="bulkAction" value="{{ act }}"><button class="btn btn-sm {{ cls }}" data-confirm="{{ label }} for all mentor objectives?">{{ label }}</button></form>{% endfor %}</div></div>
-  {% for y in g.years %}<details open class="grp"><summary>Year {{ y.year }}</summary>
+  {% for y in g.years %}<details class="grp"><summary>Year {{ y.year }}</summary>
     {% for sec in y.sections %}{% for d in sec.departments %}
     <h4 class="sub">Section {{ sec.section }} · {{ d.department }}</h4>{{ m.toggle_rows(d.rows, 'faculty') }}
     {% endfor %}{% endfor %}</details>{% endfor %}

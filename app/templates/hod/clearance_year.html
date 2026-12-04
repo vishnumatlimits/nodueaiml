@@ -1,0 +1,11 @@
+{% extends 'layouts/dashboard.html' %}
+{% block title %}Year {{ year_data.year }} · {{ department.department }}{% endblock %}
+{% block heading %}{{ department.department }} · Year {{ year_data.year }}{% endblock %}
+{% block lead %}Choose a section to view its students and clearance status.{% endblock %}
+{% block body %}
+<div class="category-grid">{% for sec in year_data.sections %}
+  <a class="card tile category-card" href="/hod/clearance/category/{{ department.department|urlencode }}/year/{{ year_data.year|urlencode }}/section/{{ sec.section|urlencode }}">
+    <div><h3>Section {{ sec.section }}</h3></div><span class="badge">{{ sec.students|length }} students</span>
+  </a>
+{% endfor %}</div>
+{% endblock %}

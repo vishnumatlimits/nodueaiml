@@ -1,0 +1,16 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Section {{ section_data.section }} · Clearance{% endblock %}
+{% block heading %}{{ department.department }} · Year {{ year_data.year }} · Section {{ section_data.section }}{% endblock %}
+{% block lead %}Select a student to open their clearance record.{% endblock %}
+{% block body %}
+<label class="field search">{{ m.icon('search') }}<input type="search" class="js-filter" placeholder="Search by roll number or name"></label>
+<section class="card">
+  <div class="table-wrap"><table><thead><tr><th>Roll number</th><th>Student</th><th>Clearance</th><th>HOD approval</th></tr></thead><tbody>
+  {% for st in section_data.students %}<tr class="filter-row" data-search="{{ (st.rollNumber ~ ' ' ~ st.name)|lower }}">
+    <td><a href="/hod/clearance/{{ st.rollNumber|urlencode }}"><strong>{{ st.rollNumber }}</strong></a></td><td>{{ st.name }}</td>
+    <td>{{ m.pill('Approved' if st.approvalStatus == 'Approved' else 'Pending') }}</td>
+    <td>{% if st.hodApproved %}<span class="pill ok">Approved</span>{% else %}<span class="muted">Not approved</span>{% endif %}</td>
+  </tr>{% endfor %}</tbody></table></div>
+</section>
+{% endblock %}
