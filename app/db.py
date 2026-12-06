@@ -54,6 +54,9 @@ def faculties() -> Collection: return get_db()["faculties"]
 def subjects() -> Collection: return get_db()["subjects"]
 def mentor_subjects() -> Collection: return get_db()["mentorsubjects"]
 def objective_approvals() -> Collection: return get_db()["objectiveapprovals"]
+def verification_categories() -> Collection: return get_db()["verificationcategories"]
+def verification_subcategories() -> Collection: return get_db()["verificationsubcategories"]
+def verification_items() -> Collection: return get_db()["verificationitems"]
 def allocations() -> Collection: return get_db()["studentsubjectallocations"]
 def requests() -> Collection: return get_db()["requests"]
 
@@ -120,6 +123,12 @@ def init_indexes() -> None:
         (subjects(), [("subjectCode", ASCENDING), ("branch", ASCENDING)], {"unique": True}),
         (mentor_subjects(), [("code", ASCENDING)], {"unique": True}),
         (objective_approvals(), [("code", ASCENDING)], {"unique": True}),
+        (verification_categories(), [("code", ASCENDING)], {"unique": True}),
+        (verification_subcategories(), [("code", ASCENDING)], {"unique": True}),
+        (verification_subcategories(), [("categoryCode", ASCENDING)], {}),
+        (verification_items(), [("code", ASCENDING)], {"unique": True}),
+        (verification_items(), [("categoryCode", ASCENDING)], {}),
+        (verification_items(), [("subcategoryCode", ASCENDING)], {}),
         (allocations(), [("studentRollNumber", ASCENDING), ("subjectCode", ASCENDING)], {"unique": True}),
         (requests(), [("rollNumber", ASCENDING)], {}),
         (requests(), [("facultyId", ASCENDING), ("subjectCode", ASCENDING)], {}),

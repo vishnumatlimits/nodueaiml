@@ -58,6 +58,7 @@ def pop_flashes(request: Request) -> list[dict]:
 FACULTY_NAV = [
     ("Overview", "/faculty", "grid"),
     ("Subject approvals", "/faculty/subjects", "book"),
+    ("Category-wise approvals", "/faculty/category-approvals", "list"),
     ("Mentor approvals", "/faculty/mentor-approvals", "users"),
     ("Objective approvals", "/faculty/objectives", "target"),
     ("My mentees", "/faculty/mentees", "user"),
@@ -68,6 +69,7 @@ HOD_NAV = [
     ("Workspace", [
         ("Analytics", "/hod", "grid"),
         ("My subject approvals", "/hod/approvals/subjects", "book"),
+        ("Category-wise approvals", "/hod/approvals/categories", "list"),
         ("My mentee approvals", "/hod/approvals/mentees", "users"),
     ]),
     ("Student clearance", [
@@ -80,6 +82,7 @@ HOD_NAV = [
         ("Subjects & allotments", "/hod/manage/subjects", "book"),
         ("Mentors", "/hod/manage/mentors", "users"),
         ("Objective approvals", "/hod/manage/objectives", "target"),
+        ("Verification categories", "/hod/manage/categories", "list"),
     ]),
     ("Account", [("Profile", "/hod/profile", "settings")]),
 ]

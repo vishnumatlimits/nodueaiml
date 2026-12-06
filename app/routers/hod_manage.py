@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from .. import db
 from ..core.security import AuthRequired, require_hod, verify_csrf
 from ..core.templating import flash, render
-from ..services import admin, background, csv_import
+from ..services import admin, background, csv_import, sync
 from ..services import auth as auth_service
 from ..services.admin import Result
 from ..utils import as_list, natural_key, s
@@ -184,6 +184,118 @@ def objectives_page(request: Request):
     names = {f["facultyId"]: f["name"] for f in _faculty_options()}
     return render(request, "hod/manage_objectives.html", crumbs=_crumbs("Objective approvals"), faculties=_faculty_options(),
                   faculty_names=names, objectives=list(db.objective_approvals().find().sort("createdAt", 1)))
+
+
+@router.get("/manage/categories")
+def categories_page(request: Request):
+    sync.ensure_legacy_category_subcategories()
+    categories = db.with_ids(list(db.verification_categories().find().sort("createdAt", 1)))
+    items = db.with_ids(list(db.verification_items().find().sort("createdAt", 1)))
+    subcategories = db.with_ids(list(db.verification_subcategories().find().sort("createdAt", 1)))
+    students = list(db.students().find({}, {"year": 1, "branch": 1, "section": 1}))
+    branches = sorted({s(student.get("branch")) for student in students if s(student.get("branch"))}, key=natural_key)
+    sections = sorted({s(student.get("section")) for student in students if s(student.get("section"))}, key=natural_key)
+    for category in categories:
+        category["subcategories"] = [subcategory for subcategory in subcategories
+                                     if subcategory.get("categoryCode") == category["code"]]
+        for subcategory in category["subcategories"]:
+            subcategory["items"] = [item for item in items
+                                    if item.get("subcategoryCode") == subcategory["code"]]
+        # Backfill display data for pre-scope items; the sync service persists their legacy subcategory.
+        for item in items:
+            if item.get("categoryCode") != category["code"]:
+                continue
+            if not item.get("subcategoryCode"):
+                item["subcategoryCode"] = f"{category['code']}-general"
+            if not item.get("facultyAssignments") and item.get("assignmentMode") == "faculty" and item.get("facultyId"):
+                mapped_years = {s(year).upper() for year in item.get("years", [])}
+                item["facultyAssignments"] = [
+                    {"year": s(student.get("year")).upper(), "branch": s(student.get("branch")),
+                     "section": s(student.get("section")), "facultyId": item["facultyId"]}
+                    for student in students
+                    if s(student.get("year")).upper() in mapped_years
+                    and s(student.get("branch")) and s(student.get("section"))
+                ]
+                unique_mappings = {}
+                for mapping in item["facultyAssignments"]:
+                    key = (mapping["year"], mapping["branch"].upper(), mapping["section"].upper())
+                    unique_mappings[key] = mapping
+                item["facultyAssignments"] = list(unique_mappings.values())
+            if item.get("subcategoryCode") == f"{category['code']}-general" and not any(
+                    subcategory["code"] == item["subcategoryCode"] for subcategory in category["subcategories"]):
+                category["subcategories"].append({
+                    "code": item["subcategoryCode"], "name": "General", "items": [],
+                })
+        for subcategory in category["subcategories"]:
+            subcategory["items"] = [item for item in items
+                                    if item.get("subcategoryCode") == subcategory["code"]]
+    return render(request, "hod/manage_categories.html", crumbs=_crumbs("Verification categories"),
+                  categories=categories, faculties=_faculty_options(), branches=branches, sections=sections)
+
+
+@router.post("/verification-categories")
+def category_create(request: Request, form: FormDep):
+    return _done(request, admin.save_verification_category(form.get("name", "")), form, "/hod/manage/categories")
+
+
+@router.post("/verification-categories/{category_id}/update")
+def category_update(request: Request, category_id: str, form: FormDep):
+    return _done(request, admin.update_verification_category(category_id, form.get("name", "")),
+                 form, "/hod/manage/categories")
+
+
+@router.post("/verification-categories/{category_id}/delete")
+def category_delete(request: Request, category_id: str, form: FormDep):
+    return _done(request, admin.delete_verification_category(category_id), form, "/hod/manage/categories")
+
+
+@router.post("/verification-subcategories")
+def verification_subcategory_create(request: Request, form: FormDep):
+    return _done(request, admin.save_verification_subcategory(
+        form.get("categoryCode", ""), form.get("name", "")), form, "/hod/manage/categories")
+
+
+@router.post("/verification-subcategories/{subcategory_id}/update")
+def verification_subcategory_update(request: Request, subcategory_id: str, form: FormDep):
+    return _done(request, admin.update_verification_subcategory(
+        subcategory_id, form.get("name", "")), form, "/hod/manage/categories")
+
+
+@router.post("/verification-subcategories/{subcategory_id}/delete")
+def verification_subcategory_delete(request: Request, subcategory_id: str, form: FormDep):
+    return _done(request, admin.delete_verification_subcategory(subcategory_id), form, "/hod/manage/categories")
+
+
+@router.post("/verification-items")
+def verification_item_create(request: Request, form: FormDep):
+    result = admin.save_verification_item(form.get("categoryCode", ""), form.get("subcategoryCode", ""),
+                                          form.get("name", ""), form.get("assignmentMode", ""),
+                                          form.get("assignmentFacultyIds"), form.get("assignmentYears"),
+                                          form.get("assignmentBranches"), form.get("assignmentSections"),
+                                          as_list(form.get("years")))
+    return _done(request, result, form, "/hod/manage/categories")
+
+
+@router.post("/verification-items/{item_id}/update")
+def verification_item_update(request: Request, item_id: str, form: FormDep):
+    result = admin.update_verification_item(item_id, form.get("categoryCode", ""), form.get("subcategoryCode", ""),
+                                            form.get("name", ""), form.get("assignmentMode", ""),
+                                            form.get("assignmentFacultyIds"), form.get("assignmentYears"),
+                                            form.get("assignmentBranches"), form.get("assignmentSections"),
+                                            as_list(form.get("years")))
+    return _done(request, result, form, "/hod/manage/categories")
+
+
+@router.post("/verification-items/{item_id}/delete")
+def verification_item_delete(request: Request, item_id: str, form: FormDep):
+    return _done(request, admin.delete_verification_item(item_id), form, "/hod/manage/categories")
+
+
+@router.post("/verification-items/generate")
+def verification_items_generate(request: Request, form: FormDep):
+    sync.ensure_category_requests_for_all()
+    return _done(request, admin.ok("Category verification requests have been generated."), form,
+                 "/hod/manage/categories")
 
 
 @router.post("/objective-approvals")

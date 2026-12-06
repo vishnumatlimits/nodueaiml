@@ -76,6 +76,13 @@ def objectives(request: Request, _: dict = Depends(staff_page_user)):
     return _page(request, ws, "faculty/objectives.html", [("Objective approvals", None)], groups=ws.objective_groups)
 
 
+@router.get("/category-approvals")
+def category_approvals(request: Request, _: dict = Depends(staff_page_user)):
+    ws = _workspace(request)
+    return _page(request, ws, "faculty/category_approvals.html",
+                 [("Category-wise approvals", None)], groups=ws.category_groups, role="faculty")
+
+
 @router.get("/mentees")
 def mentees(request: Request, _: dict = Depends(staff_page_user)):
     ws = _workspace(request)
@@ -148,7 +155,8 @@ def approve_all(request: Request, form: FormDep, user: dict = Depends(require_st
     if not me:
         raise AuthRequired()
     scope, action = s(form.get("scope")), s(form.get("bulkAction")) or "approve"
-    count = approvals.faculty_bulk(me["facultyId"], scope, action, s(form.get("subjectCode")), s(form.get("objectiveCode")))
+    count = approvals.faculty_bulk(me["facultyId"], scope, action, s(form.get("subjectCode")),
+                                   s(form.get("objectiveCode")), s(form.get("categoryCode")))
     if wants_json(request):
         return {"ok": True, "scope": scope, "bulkAction": action, "updatedCount": count}
     flash(request, f"{'Revoked' if action == 'revoke' else 'Approved'} {count} request(s).", "success")

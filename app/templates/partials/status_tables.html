@@ -19,4 +19,14 @@
   <section class="card"><div class="card-head"><h2>Objective approvals</h2>{{ m.pill(oi.status) }}</div>
   <div class="table-wrap"><table><thead><tr><th>Objective</th><th>Faculty</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
   {% for o in oi.objectives %}<tr><td>{{ o.name }}</td><td>{{ o.facultyName or o.facultyId or 'Not assigned' }}</td><td>{{ m.pill('Approved' if o.approved else o.status) }}</td><td>{{ o.facultyNote or '–' }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+
+  {% for category in data.categoryInfo %}
+  <section class="card"><div class="card-head"><h2>{{ category.serial }}. {{ category.name }}</h2></div>
+  {% for subcategory in category.subcategories %}
+  <h3>{{ subcategory.serial }} {{ subcategory.name }}</h3>
+  <div class="table-wrap"><table><thead><tr><th>Verification item</th><th>Assigned to</th><th>Status</th><th>Remarks</th></tr></thead><tbody>
+  {% for item in subcategory["items"] %}<tr><td>{{ item.serial }} {{ item.name }}</td><td>{{ ('Mentor: ' if item.assignmentMode == 'mentor' else 'Faculty: ') ~ item.facultyName }}</td><td>{{ m.pill(item.status) }}</td><td>{{ item.facultyNote or '–' }}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% endfor %}
+  </section>{% endfor %}
 {% endmacro %}

@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import db
-from ..constants import APPROVED, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY
+from ..constants import APPROVED, CATEGORY_PREFIX, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY
 from ..core.logging import log
 from ..utils import is_student_in_years, normalize_year_token, s, upper
 from .domain import pick_best_mentor_request
@@ -149,6 +149,78 @@ def _objective_info(student: dict) -> dict | None:
     return {"status": APPROVED if all(v["approved"] for v in view) else PENDING_FACULTY, "objectives": view}
 
 
+def _category_info(student: dict) -> list[dict]:
+    requests = list(db.requests().find({
+        "rollNumber": student["rollNumber"],
+        "subjectCode": {"$regex": f"^{CATEGORY_PREFIX}"},
+    }))
+    categories = list(db.verification_categories().find().sort([("createdAt", 1), ("_id", 1)]))
+    subcategories = list(db.verification_subcategories().find().sort([("createdAt", 1), ("_id", 1)]))
+    verification_items = list(db.verification_items().find().sort([("createdAt", 1), ("_id", 1)]))
+    category_order = {category["code"]: index for index, category in enumerate(categories, 1)}
+    subcategory_order: dict[str, dict[str, int]] = {}
+    for subcategory in subcategories:
+        order = subcategory_order.setdefault(subcategory.get("categoryCode", ""), {})
+        order[subcategory["code"]] = len(order) + 1
+    item_order: dict[str, dict[str, int]] = {}
+    item_codes = {}
+    for item in verification_items:
+        code = item.get("code")
+        subcategory_code = item.get("subcategoryCode", "")
+        order = item_order.setdefault(subcategory_code, {})
+        order[code] = len(order) + 1
+        item_codes[code] = item
+    faculty_ids = list({s(row.get("facultyId")) for row in requests if s(row.get("facultyId"))})
+    faculty_names = {
+        faculty["facultyId"]: faculty.get("name") or faculty["facultyId"]
+        for faculty in db.faculties().find({"facultyId": {"$in": faculty_ids}})
+    }
+    grouped: dict[str, dict] = {}
+    for row in requests:
+        category_code = row.get("categoryCode") or "other"
+        category = grouped.setdefault(category_code, {
+            "code": category_code,
+            "serial": category_order.get(category_code, len(grouped) + 1),
+            "name": row.get("categoryName") or "Verification",
+            "subcategories": {},
+        })
+        subcategory_code = row.get("subcategoryCode") or "general"
+        subcategory = category["subcategories"].setdefault(subcategory_code, {
+            "code": subcategory_code,
+            "serial": (
+                f"{category['serial']}."
+                f"{subcategory_order.get(category_code, {}).get(subcategory_code, len(category['subcategories']) + 1)}"
+            ),
+            "name": row.get("subcategoryName") or "General",
+            "items": [],
+        })
+        item_code = row.get("verificationItemCode")
+        subcategory["items"].append({
+            "code": item_code,
+            "serial": (
+                f"{subcategory['serial']}."
+                f"{item_order.get(subcategory_code, {}).get(item_code, len(subcategory['items']) + 1)}"
+            ),
+            "name": row.get("subjectName") or "Verification item",
+            "status": row.get("status") or PENDING_FACULTY,
+            "facultyNote": row.get("facultyNote") or "",
+            "assignmentMode": row.get("assignmentMode") or "faculty",
+            "facultyName": faculty_names.get(row.get("facultyId"), row.get("facultyId") or "Not assigned"),
+        })
+    for category in grouped.values():
+        category["subcategories"] = sorted(
+            category["subcategories"].values(),
+            key=lambda subcategory: subcategory_order.get(category["code"], {}).get(
+                subcategory["code"], len(subcategory_order.get(category["code"], {})) + 1),
+        )
+        for subcategory in category["subcategories"]:
+            subcategory["items"].sort(
+                key=lambda verification: item_order.get(subcategory["code"], {}).get(
+                    verification["code"], len(subcategory["items"]) + 1)
+            )
+    return sorted(grouped.values(), key=lambda category: category["serial"])
+
+
 def build_student_status(roll: str) -> dict[str, Any] | None:
     student = find_student(roll)
     if not student:
@@ -159,16 +231,19 @@ def build_student_status(roll: str) -> dict[str, Any] | None:
     try:
         mentor = _mentor_info(student)
         objective = _objective_info(student)
+        categories = _category_info(student)
     except Exception:  # noqa: BLE001
         log.exception("Failed to load mentor/objective info")
         mentor = objective = None
+        categories = []
     hod = student.get("hodApproval") or {}
     public_student = {k: student.get(k) for k in ("rollNumber", "name", "branch", "department", "year", "section", "semester")}
     public_student["hodApproval"] = {"approved": bool(hod.get("approved")),
                                      "approvedAt": (hod.get("approvedAt") or hod.get("updatedAt")),
                                      }
     return {"rollNumber": student["rollNumber"], "student": public_student,
-            "subjects": _subject_statuses(student, subjects, reqs), "mentorInfo": mentor, "objectiveInfo": objective}
+            "subjects": _subject_statuses(student, subjects, reqs), "mentorInfo": mentor, "objectiveInfo": objective,
+            "categoryInfo": categories}
 
 
 def jsonable(status: dict) -> dict:

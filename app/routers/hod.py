@@ -54,6 +54,12 @@ def my_subject_detail(request: Request, code: str, year: str = "", section: str 
                  groups=groups, single=code, **ws.subject_category_view(groups[0], year, section))
 
 
+@router.get("/approvals/categories")
+def my_category_approvals(request: Request, _: dict = Depends(require_hod)):
+    return _page(request, "faculty/category_approvals.html", [("Category-wise approvals", None)],
+                 groups=ws.hod_category_groups(_me(request)), role="hod")
+
+
 @router.get("/approvals/mentees")
 def my_mentees(request: Request, _: dict = Depends(require_hod)):
     me = _me(request)

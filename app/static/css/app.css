@@ -89,6 +89,7 @@ code{background:#eef1f6;padding:1px 6px;border-radius:5px;font-size:.85em}
 input:not([type=checkbox]):not([type=file]),select,textarea{font:400 .93rem var(--f-body);padding:10px 12px;border:1px solid #cfd6e1;border-radius:9px;background:#fff;color:var(--ink);width:100%;transition:.15s}
 input:focus,select:focus,textarea:focus{outline:0;border-color:var(--gold);box-shadow:0 0 0 3px rgba(197,160,89,.22)}
 .stack{display:flex;flex-direction:column;gap:14px}.row-form{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.row-form input[type=file]{flex:1;min-width:200px}
+.assignment-map-row select{flex:1 1 135px;width:auto;min-width:120px}.assignment-map-row .btn{flex:0 0 auto}
 .inline-form{display:inline}.link{font-size:.82rem;font-weight:600}
 .field.search{position:relative;flex-direction:row;align-items:center;margin-bottom:18px;max-width:520px}.field.search .ico{position:absolute;left:12px;color:var(--muted)}.field.search input{padding-left:38px}
 .check{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-weight:500}.field.inline legend{font-size:.84rem;font-weight:600;margin-bottom:6px}

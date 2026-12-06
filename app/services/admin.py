@@ -11,7 +11,7 @@ from .. import db
 from ..constants import MENTOR_PREFIX, OBJECTIVE_PREFIX, ROLE_FACULTY, ROLE_HOD
 from ..core.logging import log
 from ..core.security import hash_password
-from ..utils import as_list, s, slugify
+from ..utils import as_list, normalize_year_token, s, slugify, upper
 from . import sync
 
 
@@ -43,6 +43,7 @@ def save_student(form: dict) -> Result:
         return fail("Roll number and name are required.")
     doc = db.upsert(db.students(), {"rollNumber": roll}, {"rollNumber": roll, "name": name, **_student_payload(form)})
     sync.ensure_objective_requests_for_student(doc)
+    sync.ensure_category_requests_for_student(doc)
     return ok(f"Student {roll} saved.")
 
 
@@ -63,6 +64,7 @@ def update_student(old_roll: str, form: dict) -> Result:
         fields["name"] = name
     doc = db.students().find_one_and_update({"rollNumber": old_roll}, {"$set": db.touch(fields)}, return_document=True)
     sync.ensure_objective_requests_for_student(doc)
+    sync.ensure_category_requests_for_student(doc)
     return ok(f"Student {new_roll} updated.")
 
 
@@ -267,6 +269,8 @@ def assign_mentors(mentor_id: str, rolls: list[str], notes: str) -> Result:
     if s(notes):
         fields["mentorNotes"] = s(notes)
     res = db.students().update_many({"rollNumber": {"$in": rolls}}, {"$set": db.touch(fields)})
+    for student in db.students().find({"rollNumber": {"$in": rolls}}):
+        sync.ensure_category_requests_for_student(student)
     return ok(f"Assigned {res.modified_count or res.matched_count} student(s) to mentor {mentor_id}.")
 
 
@@ -341,6 +345,193 @@ def delete_objective(obj_id: str) -> Result:
         db.requests().delete_many({"subjectCode": f"{OBJECTIVE_PREFIX}{doc['code']}"})
         db.objective_approvals().delete_one({"_id": _id})
     return ok("Objective approval and its requests deleted.")
+
+
+# --- category-based verification ---------------------------------------------------------------
+def save_verification_category(name: str) -> Result:
+    name = s(name)
+    if not name:
+        return fail("Category name is required.")
+    code = _unique_code(db.verification_categories(), name, "category")
+    db.verification_categories().insert_one({"code": code, "name": name, "createdAt": db.now(), "updatedAt": db.now()})
+    return ok(f"Category “{name}” created.")
+
+
+def update_verification_category(category_id: str, name: str) -> Result:
+    _id, name = db.oid(category_id), s(name)
+    if not _id or not name:
+        return fail("Category name is required.")
+    category = db.verification_categories().find_one_and_update(
+        {"_id": _id}, {"$set": db.touch({"name": name})}, return_document=True)
+    if not category:
+        return fail("Category not found.")
+    db.requests().update_many({"categoryCode": category["code"]},
+                              {"$set": db.touch({"categoryName": name})})
+    return ok(f"Category “{name}” updated.")
+
+
+def delete_verification_category(category_id: str) -> Result:
+    _id = db.oid(category_id)
+    category = db.verification_categories().find_one({"_id": _id}) if _id else None
+    if not category:
+        return fail("Category not found.")
+    items = list(db.verification_items().find({"categoryCode": category["code"]}, {"code": 1}))
+    codes = [f"CATEGORY::{item['code']}" for item in items]
+    if codes:
+        db.requests().delete_many({"subjectCode": {"$in": codes}})
+    db.verification_items().delete_many({"categoryCode": category["code"]})
+    db.verification_subcategories().delete_many({"categoryCode": category["code"]})
+    db.verification_categories().delete_one({"_id": _id})
+    return ok(f"Category “{category['name']}” and its verification items deleted.")
+
+
+def save_verification_subcategory(category_code: str, name: str) -> Result:
+    category_code, name = s(category_code), s(name)
+    if not category_code or not name:
+        return fail("Select a category and provide a subcategory name.")
+    if not db.verification_categories().find_one({"code": category_code}):
+        return fail("Category not found.")
+    code = _unique_code(db.verification_subcategories(), f"{category_code}-{name}", "subcategory")
+    db.verification_subcategories().insert_one({
+        "code": code, "categoryCode": category_code, "name": name,
+        "createdAt": db.now(), "updatedAt": db.now(),
+    })
+    return ok(f"Subcategory “{name}” created.")
+
+
+def update_verification_subcategory(subcategory_id: str, name: str) -> Result:
+    _id, name = db.oid(subcategory_id), s(name)
+    if not _id or not name:
+        return fail("Subcategory name is required.")
+    subcategory = db.verification_subcategories().find_one_and_update(
+        {"_id": _id}, {"$set": db.touch({"name": name})}, return_document=True)
+    if not subcategory:
+        return fail("Subcategory not found.")
+    db.requests().update_many({"subcategoryCode": subcategory["code"]},
+                              {"$set": db.touch({"subcategoryName": name})})
+    return ok(f"Subcategory “{name}” updated.")
+
+
+def delete_verification_subcategory(subcategory_id: str) -> Result:
+    _id = db.oid(subcategory_id)
+    subcategory = db.verification_subcategories().find_one({"_id": _id}) if _id else None
+    if not subcategory:
+        return fail("Subcategory not found.")
+    items = list(db.verification_items().find({"subcategoryCode": subcategory["code"]}, {"code": 1}))
+    codes = [f"CATEGORY::{item['code']}" for item in items]
+    if codes:
+        db.requests().delete_many({"subjectCode": {"$in": codes}})
+    db.verification_items().delete_many({"subcategoryCode": subcategory["code"]})
+    db.verification_subcategories().delete_one({"_id": _id})
+    return ok(f"Subcategory “{subcategory['name']}” and its verification items deleted.")
+
+
+def _raw_form_values(value) -> list[str]:
+    if value is None:
+        return []
+    return [s(item) for item in value] if isinstance(value, (list, tuple)) else [s(value)]
+
+
+def _verification_item_fields(category_code: str, subcategory_code: str, name: str, mode: str,
+                              faculty_ids, mapping_years, mapping_branches, mapping_sections,
+                              years: list[str]) -> tuple[dict | None, str | None]:
+    category_code, name, mode = s(category_code), s(name), s(mode)
+    years = list(dict.fromkeys(s(year).upper() for year in years if s(year)))
+    subcategory_code = s(subcategory_code)
+    if not category_code or not subcategory_code or not name:
+        return None, "Select a category and subcategory, and provide a verification item name."
+    if mode not in ("faculty", "mentor"):
+        return None, "Select whether this item is assigned to a faculty member or each student's mentor."
+    category = db.verification_categories().find_one({"code": category_code})
+    if not category:
+        return None, "Category not found."
+    subcategory = db.verification_subcategories().find_one({
+        "code": subcategory_code, "categoryCode": category_code,
+    })
+    if not subcategory:
+        return None, "Select a subcategory that belongs to the selected category."
+    fields = {
+        "categoryCode": category_code, "subcategoryCode": subcategory_code, "name": name,
+        "assignmentMode": mode,
+    }
+    if mode == "faculty":
+        columns = [_raw_form_values(values) for values in
+                   (mapping_years, mapping_branches, mapping_sections, faculty_ids)]
+        if not columns[0] or len({len(column) for column in columns}) != 1:
+            return None, "Add at least one complete year, branch, section, and faculty assignment."
+        mappings = []
+        seen = set()
+        for year, branch, section, faculty_id in zip(*columns):
+            year, branch, section, faculty_id = upper(year), s(branch), s(section), s(faculty_id)
+            if year not in {"I", "II", "III", "IV"} or not faculty_id:
+                return None, "Every faculty assignment must include a valid year and faculty."
+            faculty = db.faculties().find_one({"facultyId": faculty_id})
+            if not faculty:
+                return None, "Select an existing faculty member for every assignment."
+            key = (normalize_year_token(year), upper(branch), upper(section))
+            if any(
+                existing_year == key[0]
+                and (not existing_branch or not key[1] or existing_branch == key[1])
+                and (not existing_section or not key[2] or existing_section == key[2])
+                for existing_year, existing_branch, existing_section in seen
+            ):
+                return None, "Faculty assignment scopes for the same year cannot overlap."
+            seen.add(key)
+            mappings.append({"year": year, "branch": branch, "section": section, "facultyId": faculty_id})
+        fields["facultyAssignments"] = mappings
+        fields["years"] = list(dict.fromkeys(mapping["year"] for mapping in mappings))
+        fields["facultyId"] = None
+    else:
+        if not years or any(year not in {"I", "II", "III", "IV"} for year in years):
+            return None, "Select at least one valid student year."
+        fields["facultyId"] = None
+        fields["facultyAssignments"] = []
+        fields["years"] = years
+    return fields, None
+
+
+def save_verification_item(category_code: str, subcategory_code: str, name: str, mode: str,
+                           faculty_ids, mapping_years, mapping_branches, mapping_sections,
+                           years: list[str]) -> Result:
+    fields, error = _verification_item_fields(
+        category_code, subcategory_code, name, mode, faculty_ids, mapping_years,
+        mapping_branches, mapping_sections, years)
+    if error:
+        return fail(error)
+    assert fields is not None
+    code = _unique_code(db.verification_items(), fields["name"], "item")
+    item = db.upsert(db.verification_items(), {"code": code}, {"code": code, **fields})
+    sync.ensure_category_requests_for_item(item)
+    return ok(f"Verification item “{fields['name']}” created.")
+
+
+def update_verification_item(item_id: str, category_code: str, subcategory_code: str, name: str, mode: str,
+                             faculty_ids, mapping_years, mapping_branches, mapping_sections,
+                             years: list[str]) -> Result:
+    _id = db.oid(item_id)
+    item = db.verification_items().find_one({"_id": _id}) if _id else None
+    if not item:
+        return fail("Verification item not found.")
+    fields, error = _verification_item_fields(
+        category_code, subcategory_code, name, mode, faculty_ids, mapping_years,
+        mapping_branches, mapping_sections, years)
+    if error:
+        return fail(error)
+    assert fields is not None
+    updated = db.verification_items().find_one_and_update(
+        {"_id": _id}, {"$set": db.touch(fields)}, return_document=True)
+    sync.ensure_category_requests_for_item(updated)
+    return ok(f"Verification item “{fields['name']}” updated.")
+
+
+def delete_verification_item(item_id: str) -> Result:
+    _id = db.oid(item_id)
+    item = db.verification_items().find_one({"_id": _id}) if _id else None
+    if not item:
+        return fail("Verification item not found.")
+    db.requests().delete_many({"subjectCode": f"CATEGORY::{item['code']}"})
+    db.verification_items().delete_one({"_id": _id})
+    return ok(f"Verification item “{item['name']}” and its requests deleted.")
 
 
 # --- bulk maintenance -------------------------------------------------------------------------

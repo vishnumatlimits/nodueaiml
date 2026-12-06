@@ -67,11 +67,54 @@
     $('input', row).value = section; $('select', row).value = fid;
     $('.sec-rows', box).appendChild(row);
   };
+  const syncAssignmentMode = (select) => {
+    const row = $('.assignment-map-editor', select.form);
+    if (!row) return;
+    const needsFaculty = select.value === 'faculty';
+    row.hidden = !needsFaculty;
+    $$('select', row).forEach((field) => {
+      field.required = needsFaculty && !['assignmentBranches', 'assignmentSections'].includes(field.name);
+    });
+    const mentorYears = $('.js-mentor-years', select.form);
+    if (mentorYears) mentorYears.hidden = needsFaculty;
+  };
+  const addAssignmentMap = (editor, mapping = {}) => {
+    const row = $('.assignment-map-template', editor).content.firstElementChild.cloneNode(true);
+    Object.entries({
+      assignmentYears: mapping.year,
+      assignmentBranches: mapping.branch,
+      assignmentSections: mapping.section,
+      assignmentFacultyIds: mapping.facultyId,
+    }).forEach(([name, value]) => { if (value) $(`[name="${name}"]`, row).value = value; });
+    $('.assignment-map-rows', editor).appendChild(row);
+  };
+  const syncSubcategorySelect = (categorySelect) => {
+    const subcategorySelect = categorySelect.form.elements.subcategoryCode;
+    if (!subcategorySelect) return;
+    const current = subcategorySelect.value;
+    $$('option[data-category]', subcategorySelect).forEach((option) => {
+      option.hidden = option.dataset.category !== categorySelect.value;
+      option.disabled = option.hidden;
+    });
+    if (!current || subcategorySelect.selectedOptions[0]?.disabled) subcategorySelect.value = '';
+  };
+  $$('[data-category-select]').forEach((select) => {
+    syncSubcategorySelect(select);
+    select.addEventListener('change', () => syncSubcategorySelect(select));
+  });
+  $$('.js-assignment-mode').forEach((select) => {
+    syncAssignmentMode(select);
+    select.addEventListener('change', () => syncAssignmentMode(select));
+  });
   document.addEventListener('click', (e) => {
     const add = e.target.closest('[data-add-section]');
     if (add) addSectionRow(add.closest('.sec-map'));
     const rm = e.target.closest('[data-remove-row]');
     if (rm) rm.closest('.sec-row').remove();
+    const addMap = e.target.closest('[data-add-assignment-map]');
+    if (addMap) addAssignmentMap(addMap.closest('.assignment-map-editor'));
+    const removeMap = e.target.closest('[data-remove-assignment-map]');
+    if (removeMap) removeMap.closest('.assignment-map-row').remove();
   });
 
   // ---- edit dialogs: fill the form from data-json and open --------------------------------
@@ -80,6 +123,23 @@
     form.action = btn.dataset.action;
     const data = JSON.parse(btn.dataset.json || '{}');
     Object.entries(data).forEach(([k, v]) => { const f = form.elements[k]; if (f && f.type !== 'checkbox' && !(f instanceof RadioNodeList)) f.value = v; });
+    const checks = JSON.parse(btn.dataset.checks || '{}');
+    $$('input[type="checkbox"]', form).forEach((input) => {
+      if (Object.prototype.hasOwnProperty.call(checks, input.name)) {
+        input.checked = checks[input.name].map(String).includes(input.value);
+      }
+    });
+    $$('.js-assignment-mode', form).forEach(syncAssignmentMode);
+    const categorySelect = $('[data-category-select]', form);
+    if (categorySelect) syncSubcategorySelect(categorySelect);
+    const mapEditor = $('.assignment-map-editor', form);
+    if (mapEditor) {
+      $('.assignment-map-rows', mapEditor).innerHTML = '';
+      const mappings = data.facultyAssignments || [];
+      if (mappings.length) mappings.forEach((mapping) => addAssignmentMap(mapEditor, mapping));
+      else addAssignmentMap(mapEditor);
+      $$('.js-assignment-mode', form).forEach(syncAssignmentMode);
+    }
     const map = $('.sec-map', form);
     if (map) { $('.sec-rows', map).innerHTML = ''; (data.sections || []).forEach((s) => addSectionRow(map, s.section, s.facultyId)); }
     dlg.showModal();

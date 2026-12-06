@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import Any, Iterable
 
-from ..constants import (APPROVED, DENIED_STATUSES, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY,
+from ..constants import (APPROVED, CATEGORY_PREFIX, DENIED_STATUSES, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY,
                          PENDING_HOD)
 from ..utils import approval_row_key, natural_key, s, upper, year_key
 
@@ -20,13 +20,20 @@ def is_objective_request(r: dict) -> bool:
     return reason.startswith("Objective approval:") or code.startswith(OBJECTIVE_PREFIX)
 
 
+def is_category_request(r: dict) -> bool:
+    reason, code = r.get("reason") or "", r.get("subjectCode") or ""
+    return reason.startswith("Category verification:") or code.startswith(CATEGORY_PREFIX)
+
+
 def partition_requests(rows: Iterable[dict]) -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {"subject": [], "mentor": [], "objective": [], "general": []}
+    out: dict[str, list[dict]] = {"subject": [], "mentor": [], "objective": [], "category": [], "general": []}
     for r in rows:
         if is_mentor_request(r):
             out["mentor"].append(r)
         elif is_objective_request(r):
             out["objective"].append(r)
+        elif is_category_request(r):
+            out["category"].append(r)
         elif r.get("subjectCode"):
             out["subject"].append(r)
         else:
@@ -112,7 +119,8 @@ def _rate(approved: int, total: int) -> int:
 
 def build_faculty_analytics(parts: dict[str, list[dict]]) -> dict[str, Any]:
     spec = [("subject", "Subject approvals", True), ("mentor", "Mentor approvals", True),
-            ("objective", "Objective approvals", True), ("general", "General approvals", False)]
+            ("objective", "Objective approvals", True), ("category", "Category-wise approvals", True),
+            ("general", "General approvals", False)]
     categories = []
     for key, label, pair in spec:
         rows = parts.get(key, [])
@@ -132,7 +140,8 @@ def build_faculty_analytics(parts: dict[str, list[dict]]) -> dict[str, Any]:
 def build_hod_analytics(all_requests: list[dict]) -> dict[str, Any]:
     parts = partition_requests(all_requests)
     spec = [("subject", "Subject approvals"), ("mentor", "Mentor approvals"),
-            ("objective", "Objective approvals"), ("general", "General approvals")]
+            ("objective", "Objective approvals"), ("category", "Category-wise approvals"),
+            ("general", "General approvals")]
     categories = []
     for key, label in spec:
         rows = parts[key]

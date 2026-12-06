@@ -7,7 +7,7 @@ from .. import db
 from ..constants import APPROVED, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY, PENDING_HOD
 from ..utils import approval_row_key, natural_key, s, upper, year_key
 from .domain import (build_faculty_analytics, build_hod_analytics, group_by_year_section_department,
-                     group_mentor_requests, group_subjects, is_mentor_request, is_objective_request,
+                     group_mentor_requests, group_subjects, is_category_request, is_mentor_request, is_objective_request,
                      partition_requests)
 from .student_status import subject_faculty_assignments
 
@@ -65,6 +65,10 @@ class FacultyWorkspace:
         return groups
 
     @property
+    def category_groups(self) -> list[dict]:
+        return category_approval_groups(self.parts["category"])
+
+    @property
     def mentees(self) -> list[dict]:
         return list(db.students().find({"mentorFacultyId": self.me["facultyId"]}).sort("rollNumber", 1))
 
@@ -78,6 +82,89 @@ def hod_analytics() -> dict:
 
 def hod_own_requests(me: dict) -> list[dict]:
     return db.with_ids(list(db.requests().find({"facultyId": me["facultyId"]}).sort("createdAt", -1)))
+
+
+def category_approval_groups(rows: list[dict]) -> list[dict]:
+    category_list = list(db.verification_categories().find().sort("createdAt", 1))
+    item_list = list(db.verification_items().find().sort("createdAt", 1))
+    subcategory_list = list(db.verification_subcategories().find().sort("createdAt", 1))
+    categories = {category["code"]: category for category in category_list}
+    items = {item["code"]: item for item in item_list}
+    subcategories = {subcategory["code"]: subcategory for subcategory in subcategory_list}
+    category_order = {doc["code"]: index for index, doc in enumerate(category_list, 1)}
+    subcategory_order = {}
+    item_order = {}
+    for subcategory in subcategory_list:
+        subcategory_order.setdefault(subcategory["categoryCode"], {})[subcategory["code"]] = (
+            len(subcategory_order.get(subcategory["categoryCode"], {})) + 1
+        )
+    for item in item_list:
+        item_order.setdefault(item.get("subcategoryCode"), {})[item["code"]] = (
+            len(item_order.get(item.get("subcategoryCode"), {})) + 1
+        )
+    grouped: dict[str, dict[str, dict[str, list[dict]]]] = {}
+    for row in rows:
+        category_code = s(row.get("categoryCode"))
+        subcategory_code = s(row.get("subcategoryCode")) or "general"
+        item_code = s(row.get("verificationItemCode"))
+        if not category_code or not item_code:
+            continue
+        grouped.setdefault(category_code, {}).setdefault(subcategory_code, {}).setdefault(item_code, []).append(row)
+
+    result = []
+    for category_code, subcategory_groups in sorted(
+        grouped.items(),
+        key=lambda pair: category_order.get(pair[0], 9999),
+    ):
+        category = categories.get(category_code, {})
+        subcategory_groups_out = []
+        for subcategory_code, item_rows in sorted(
+            subcategory_groups.items(),
+            key=lambda pair: subcategory_order.get(category_code, {}).get(pair[0], 9999),
+        ):
+            subcategory = subcategories.get(subcategory_code, {})
+            item_groups = []
+            for item_code, rows_for_item in sorted(
+                item_rows.items(),
+                key=lambda pair: item_order.get(subcategory_code, {}).get(pair[0], 9999),
+            ):
+                item = items.get(item_code, {})
+                sorted_rows = sorted(rows_for_item, key=approval_row_key)
+                item_groups.append({
+                    "code": item_code,
+                    "serial": (
+                        f"{category_order.get(category_code, 0)}."
+                        f"{subcategory_order.get(category_code, {}).get(subcategory_code, 0)}."
+                        f"{item_order.get(subcategory_code, {}).get(item_code, 0)}"
+                    ),
+                    "name": item.get("name") or sorted_rows[0].get("subjectName") or item_code,
+                    "assignmentMode": item.get("assignmentMode") or sorted_rows[0].get("assignmentMode") or "faculty",
+                    "rows": sorted_rows,
+                    "grouped": group_by_year_section_department(sorted_rows),
+                })
+            first_row = next(iter(item_rows.values()))[0]
+            subcategory_groups_out.append({
+                "code": subcategory_code,
+                "serial": (
+                    f"{category_order.get(category_code, 0)}."
+                    f"{subcategory_order.get(category_code, {}).get(subcategory_code, 0)}"
+                ),
+                "name": subcategory.get("name") or first_row.get("subcategoryName") or "General",
+                "items": item_groups,
+            })
+        first_row = next(iter(next(iter(subcategory_groups.values())).values()))[0]
+        result.append({
+            "code": category_code,
+            "serial": category_order.get(category_code, len(result) + 1),
+            "name": category.get("name") or first_row.get("categoryName") or category_code,
+            "subcategories": subcategory_groups_out,
+        })
+    return result
+
+
+def hod_category_groups(me: dict) -> list[dict]:
+    return category_approval_groups(
+        [row for row in hod_own_requests(me) if is_category_request(row)])
 
 
 def hod_subject_groups(me: dict) -> list[dict]:
@@ -147,6 +234,7 @@ def student_pending_approvals(roll: str) -> dict | None:
     pending = [r for r in db.requests().find({"rollNumber": student["rollNumber"]}).sort("createdAt", -1)
                if s(r.get("status")) in (PENDING_FACULTY, PENDING_HOD)]
     pending = [r for r in pending if is_mentor_request(r) or is_objective_request(r) or
+               is_category_request(r) or
                (assignments.get(upper(r.get("subjectCode"))) and
                 s(r.get("facultyId")) == assignments[upper(r.get("subjectCode"))])]
     names = {f["facultyId"]: f.get("name") or f["facultyId"] for f in db.faculties().find(

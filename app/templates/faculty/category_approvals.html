@@ -1,0 +1,29 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% block title %}Category-wise approvals{% endblock %}
+{% block heading %}Category-wise approvals{% endblock %}
+{% block lead %}Verify checklist items assigned to you or mapped to your mentees.{% endblock %}
+{% block body %}
+{% if not groups %}{{ m.empty('No category verification items are assigned to you yet.') }}
+{% else %}
+{{ m.filter_box() }}
+{% for category in groups %}
+<section class="card"><div class="card-head"><h3>{{ category.serial }}. {{ category.name }}</h3><span class="badge">{{ category.subcategories|length }} subcategor{{ 'y' if category.subcategories|length == 1 else 'ies' }}</span></div>
+  {% for subcategory in category.subcategories %}
+  <details class="grp category-item"><summary><span>{{ subcategory.serial }} {{ subcategory.name }}</span><span class="muted">{{ subcategory["items"]|length }} item{{ 's' if subcategory["items"]|length != 1 }}</span></summary>
+    {% for item in subcategory["items"] %}
+    <details class="grp category-item"><summary><span>{{ item.serial }} {{ item.name }}</span><span class="muted">{{ item.rows|length }} student{{ 's' if item.rows|length != 1 }}</span></summary>
+      {% for year in item.grouped %}<details class="grp"><summary>Year {{ year.year }}</summary>
+        {% for section in year.sections %}{% for department in section.departments %}
+          <h4 class="sub">Section {{ section.section }} · {{ department.department }}</h4>
+          {{ m.toggle_rows(department.rows, role) }}
+        {% endfor %}{% endfor %}
+      </details>{% endfor %}
+    </details>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

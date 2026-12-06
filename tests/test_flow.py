@@ -166,6 +166,257 @@ def test_management_and_approval_groups_start_collapsed(seeded):
     assert "<details open" not in mentees
 
 
+def test_category_verification_faculty_and_mentor_assignments(seeded):
+    tok = login(seeded, "HOD1", "hodpass")
+    headers = {"X-CSRF-Token": tok}
+    db.students().insert_one({
+        "rollNumber": "21A03", "name": "Mina", "branch": "CSM", "department": "CSE",
+        "year": "III", "semester": "I", "section": "A", "mentorFacultyId": "FAC2",
+    })
+
+    created = seeded.post("/hod/verification-categories", headers=headers, data={
+        "csrf_token": tok, "name": "Academic credentials",
+    })
+    assert created.status_code == 303
+    category = db.verification_categories().find_one({"name": "Academic credentials"})
+    assert category
+
+    created = seeded.post("/hod/verification-subcategories", headers=headers, data={
+        "csrf_token": tok, "categoryCode": category["code"], "name": "Digital credentials",
+    })
+    assert created.status_code == 303
+    subcategory = db.verification_subcategories().find_one({"name": "Digital credentials"})
+
+    created = seeded.post("/hod/verification-items", headers=headers, data={
+        "csrf_token": tok, "categoryCode": category["code"], "subcategoryCode": subcategory["code"],
+        "name": "DigiLocker verification", "assignmentMode": "faculty",
+        "assignmentYears": ["II", "II"], "assignmentBranches": ["CSM", "CSM"],
+        "assignmentSections": ["A", "B"], "assignmentFacultyIds": ["FAC1", "FAC1"],
+    })
+    assert created.status_code == 303
+    fixed_item = db.verification_items().find_one({"name": "DigiLocker verification"})
+    fixed_requests = list(db.requests().find({"verificationItemCode": fixed_item["code"]}))
+    assert {row["rollNumber"] for row in fixed_requests} == {"21A01", "21A02"}
+    assert {row["facultyId"] for row in fixed_requests} == {"FAC1"}
+
+    created = seeded.post("/hod/verification-items", headers=headers, data={
+        "csrf_token": tok, "categoryCode": category["code"], "subcategoryCode": subcategory["code"],
+        "name": "Internship proof",
+        "assignmentMode": "mentor", "years": ["III"],
+    })
+    assert created.status_code == 303
+    mentor_item = db.verification_items().find_one({"name": "Internship proof"})
+    mentor_requests = list(db.requests().find({"verificationItemCode": mentor_item["code"]}))
+    assert [(row["rollNumber"], row["facultyId"]) for row in mentor_requests] == [("21A03", "FAC2")]
+
+    created = seeded.post("/hod/verification-items", headers=headers, data={
+        "csrf_token": tok, "categoryCode": category["code"], "subcategoryCode": subcategory["code"],
+        "name": "Department release", "assignmentMode": "faculty",
+        "assignmentYears": ["III"], "assignmentBranches": ["CSM"],
+        "assignmentSections": ["A"], "assignmentFacultyIds": ["HOD1"],
+    })
+    assert created.status_code == 303
+    hod_item = db.verification_items().find_one({"name": "Department release"})
+    assert "Department release" in seeded.get("/hod/approvals/categories").text
+    hod_request = db.requests().find_one({"verificationItemCode": hod_item["code"]})
+    result = seeded.post(
+        f"/hod/requests/{hod_request['_id']}/autosave-status",
+        headers={"X-CSRF-Token": tok, "Accept": "application/json"},
+        json={"action": "approve"},
+    )
+    assert result.json()["status"] == "Approved"
+
+    db.requests().update_one(
+        {"rollNumber": "21A01", "subjectCode": f"CATEGORY::{fixed_item['code']}"},
+        {"$set": {"status": "Approved", "assignment1": True}},
+    )
+    from app.services.sync import ensure_category_requests_for_all
+    ensure_category_requests_for_all()
+    assert db.requests().find_one(
+        {"rollNumber": "21A01", "subjectCode": f"CATEGORY::{fixed_item['code']}"})["status"] == "Approved"
+
+    seeded.post("/logout", data={"csrf_token": tok})
+    faculty_token = login(seeded, "FAC1")
+    page = seeded.get("/faculty/category-approvals").text
+    assert "Academic credentials" in page and "Digital credentials" in page and "DigiLocker verification" in page
+    assert "Internship proof" not in page
+    assert seeded.get("/status/21A01").status_code == 200
+    status_page = seeded.get("/status/21A01").text
+    assert ("DigiLocker verification" in status_page and "Digital credentials" in status_page
+            and "Faculty: Prof. Rao" in status_page)
+    mentor_status_page = seeded.get("/status/21A03").text
+    assert "Mentor: Prof. Sen" in mentor_status_page
+
+    row = db.requests().find_one({"rollNumber": "21A02", "subjectCode": f"CATEGORY::{fixed_item['code']}"})
+    approved = seeded.post(
+        "/faculty/requests/approve-all",
+        headers={"X-CSRF-Token": faculty_token, "Accept": "application/json"},
+        json={"scope": "category", "categoryCode": fixed_item["code"], "bulkAction": "approve"},
+    )
+    assert approved.json()["updatedCount"] == 1
+    assert db.requests().count_documents({
+        "verificationItemCode": fixed_item["code"], "status": "Approved"}) == 2
+    assert db.requests().find_one({"_id": row["_id"]})["status"] == "Approved"
+
+    seeded.post("/logout", data={"csrf_token": faculty_token})
+    login(seeded, "HOD1", "hodpass")
+    management_page = seeded.get("/hod/manage/categories").text
+    assert ("Category-wise approvals" in management_page and "Each student's assigned mentor" in management_page
+            and "Digital credentials" in management_page)
+
+
+def test_category_item_routes_faculty_by_year_branch_and_section(seeded):
+    tok = login(seeded, "HOD1", "hodpass")
+    headers = {"X-CSRF-Token": tok}
+    db.students().insert_one({
+        "rollNumber": "21A04", "name": "Nila", "branch": "ECE", "department": "ECE",
+        "year": "II", "semester": "I", "section": "A",
+    })
+    category = db.verification_categories().insert_one({"code": "scoped", "name": "Scoped category"}).inserted_id
+    category = db.verification_categories().find_one({"_id": category})
+    subcategory = db.verification_subcategories().insert_one({
+        "code": "scoped-sub", "categoryCode": category["code"], "name": "Scoped subcategory",
+    }).inserted_id
+    subcategory = db.verification_subcategories().find_one({"_id": subcategory})
+    response = seeded.post("/hod/verification-items", headers=headers, data={
+        "csrf_token": tok, "categoryCode": category["code"], "subcategoryCode": subcategory["code"],
+        "name": "Scoped faculty check", "assignmentMode": "faculty",
+        "assignmentYears": ["II", "II"], "assignmentBranches": ["CSM", "ECE"],
+        "assignmentSections": ["A", "A"], "assignmentFacultyIds": ["FAC1", "FAC2"],
+    })
+
+    assert response.status_code == 303
+    item = db.verification_items().find_one({"name": "Scoped faculty check"})
+    requests = list(db.requests().find({"verificationItemCode": item["code"]}))
+    assert {(row["rollNumber"], row["facultyId"]) for row in requests} == {
+        ("21A01", "FAC1"), ("21A04", "FAC2"),
+    }
+
+    response = seeded.post("/hod/verification-items", headers=headers, data={
+        "csrf_token": tok, "categoryCode": category["code"], "subcategoryCode": subcategory["code"],
+        "name": "Year-wide faculty check", "assignmentMode": "faculty",
+        "assignmentYears": "II", "assignmentBranches": "", "assignmentSections": "",
+        "assignmentFacultyIds": "FAC2",
+    })
+    assert response.status_code == 303
+    wide_item = db.verification_items().find_one({"name": "Year-wide faculty check"})
+    wide_requests = list(db.requests().find({"verificationItemCode": wide_item["code"]}))
+    assert {(row["rollNumber"], row["facultyId"]) for row in wide_requests} == {
+        ("21A01", "FAC2"), ("21A02", "FAC2"), ("21A04", "FAC2"),
+    }
+
+    # A student moved out of a mapped cohort no longer keeps a stale request.
+    db.students().update_one({"rollNumber": "21A01"}, {"$set": {"section": "B"}})
+    from app.services.sync import ensure_category_requests_for_student
+    ensure_category_requests_for_student(db.students().find_one({"rollNumber": "21A01"}))
+    assert not db.requests().find_one({"rollNumber": "21A01", "verificationItemCode": item["code"]})
+
+
+def test_legacy_category_items_get_general_subcategory(seeded):
+    login(seeded, "HOD1", "hodpass")
+    category = db.verification_categories().insert_one({
+        "code": "legacy-category", "name": "Legacy category",
+    }).inserted_id
+    category = db.verification_categories().find_one({"_id": category})
+    item_id = db.verification_items().insert_one({
+        "code": "legacy-item", "categoryCode": category["code"], "name": "Legacy item",
+        "assignmentMode": "faculty", "facultyId": "FAC1", "years": ["II"],
+    }).inserted_id
+
+    sync.ensure_legacy_category_subcategories()
+
+    subcategory = db.verification_subcategories().find_one({
+        "categoryCode": category["code"], "name": "General",
+    })
+    assert subcategory
+    assert db.verification_items().find_one({"_id": item_id})["subcategoryCode"] == subcategory["code"]
+    assert seeded.get("/hod/manage/categories").status_code == 200
+
+
+def test_category_management_order_is_created_order_with_serials(seeded):
+    from datetime import timedelta
+
+    login(seeded, "HOD1", "hodpass")
+    created = db.now()
+    db.verification_categories().insert_many([
+        {"code": "order-z", "name": "Z category", "createdAt": created},
+        {"code": "order-a", "name": "A category", "createdAt": created + timedelta(seconds=1)},
+    ])
+    db.verification_subcategories().insert_many([
+        {"code": "order-z-sub-z", "categoryCode": "order-z", "name": "Z subcategory", "createdAt": created},
+        {"code": "order-z-sub-a", "categoryCode": "order-z", "name": "A subcategory",
+         "createdAt": created + timedelta(seconds=1)},
+    ])
+    db.verification_items().insert_many([
+        {"code": "order-item-z", "categoryCode": "order-z", "subcategoryCode": "order-z-sub-z",
+         "name": "Z item", "assignmentMode": "mentor", "years": [], "createdAt": created},
+        {"code": "order-item-a", "categoryCode": "order-z", "subcategoryCode": "order-z-sub-z",
+         "name": "A item", "assignmentMode": "mentor", "years": [], "createdAt": created + timedelta(seconds=1)},
+    ])
+
+    page = seeded.get("/hod/manage/categories").text
+
+    assert page.index("1. Z category") < page.index("2. A category")
+    assert page.index("1.1 Z subcategory") < page.index("1.2 A subcategory")
+    assert page.index("1.1.1 Z item") < page.index("1.1.2 A item")
+
+
+def test_student_category_status_preserves_creation_order(seeded):
+    from datetime import timedelta
+
+    created = db.now()
+    db.verification_categories().insert_many([
+        {"code": "student-order-z", "name": "Z first category", "createdAt": created},
+        {"code": "student-order-a", "name": "A second category", "createdAt": created + timedelta(seconds=1)},
+    ])
+    db.verification_subcategories().insert_many([
+        {"code": "student-order-sub-z", "categoryCode": "student-order-z", "name": "Z first subcategory",
+         "createdAt": created},
+        {"code": "student-order-sub-a", "categoryCode": "student-order-z", "name": "A second subcategory",
+         "createdAt": created + timedelta(seconds=1)},
+        {"code": "student-order-sub-last", "categoryCode": "student-order-a", "name": "Last subcategory",
+         "createdAt": created + timedelta(seconds=2)},
+    ])
+    db.verification_items().insert_many([
+        {"code": "student-order-item-z", "categoryCode": "student-order-z", "subcategoryCode": "student-order-sub-z",
+         "name": "Z first item", "createdAt": created},
+        {"code": "student-order-item-a", "categoryCode": "student-order-z", "subcategoryCode": "student-order-sub-z",
+         "name": "A second item", "createdAt": created + timedelta(seconds=1)},
+        {"code": "student-order-item-middle", "categoryCode": "student-order-z",
+         "subcategoryCode": "student-order-sub-a", "name": "Middle subcategory item",
+         "createdAt": created + timedelta(seconds=2)},
+        {"code": "student-order-item-b", "categoryCode": "student-order-a", "subcategoryCode": "student-order-sub-last",
+         "name": "B last category item", "createdAt": created + timedelta(seconds=3)},
+    ])
+    for category_code, subcategory_code, item_code, name in [
+        ("student-order-z", "student-order-sub-z", "student-order-item-z", "Z first item"),
+        ("student-order-z", "student-order-sub-z", "student-order-item-a", "A second item"),
+        ("student-order-z", "student-order-sub-a", "student-order-item-middle", "Middle subcategory item"),
+        ("student-order-a", "student-order-sub-last", "student-order-item-b", "B last category item"),
+    ]:
+        db.requests().insert_one({
+            "rollNumber": "21A01", "subjectCode": f"CATEGORY::{item_code}", "subjectName": name,
+            "categoryCode": category_code, "categoryName": "Z first category" if category_code == "student-order-z" else "A second category",
+            "subcategoryCode": subcategory_code,
+            "subcategoryName": {
+                "student-order-sub-a": "A second subcategory",
+                "student-order-sub-last": "Last subcategory",
+            }.get(subcategory_code, "Z first subcategory"),
+            "verificationItemCode": item_code, "facultyId": "FAC1", "assignmentMode": "faculty",
+        })
+
+    info = build_student_status("21A01")["categoryInfo"]
+    assert [category["name"] for category in info] == ["Z first category", "A second category"]
+    assert [subcategory["name"] for subcategory in info[0]["subcategories"]] == [
+        "Z first subcategory", "A second subcategory",
+    ]
+    assert [item["name"] for item in info[0]["subcategories"][0]["items"]] == ["Z first item", "A second item"]
+    assert [item["serial"] for item in info[0]["subcategories"][0]["items"]] == ["1.1.1", "1.1.2"]
+    page = seeded.get("/status/21A01").text
+    assert page.index("Z first category") < page.index("A second category")
+    assert page.index("1.1.1 Z first item") < page.index("1.1.2 A second item")
+
+
 def test_hod_clearance_omits_requests_for_reassigned_subjects(seeded):
     db.upsert(db.subjects(), {"subjectCode": "HR101", "branch": "CSM"}, {
         "subjectCode": "HR101", "subjectName": "HR Analytics", "branch": "CSM", "branches": ["CSM"],

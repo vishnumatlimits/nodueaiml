@@ -124,9 +124,9 @@
 {% for f in faculties %}<option value="{{ f.facultyId }}">{{ f.name }} ({{ f.facultyId }})</option>{% endfor %}</select>
 {% endmacro %}
 
-{% macro year_checks() %}
-<fieldset class="field inline"><legend>Applies to years (none = all)</legend>
-{% for y in ['I','II','III','IV'] %}<label class="check"><input type="checkbox" name="years" value="{{ y }}"> {{ y }}</label>{% endfor %}</fieldset>
+{% macro year_checks(name='years', selected=[]) %}
+<fieldset class="field inline"><legend>Applies to years</legend>
+{% for y in ['I','II','III','IV'] %}<label class="check"><input type="checkbox" name="{{ name }}" value="{{ y }}" {{ 'checked' if y in selected }}> {{ y }}</label>{% endfor %}</fieldset>
 {% endmacro %}
 
 {% macro confirm_form(action, label, message, cls='btn-ghost', fields={}) %}

@@ -6,10 +6,10 @@ from typing import Any
 from pymongo import UpdateOne
 
 from .. import db
-from ..constants import (APPROVED, MENTOR_PREFIX, OBJECTIVE_PREFIX, PARTIALLY_CLEARED, PENDING_FACULTY, PENDING_HOD,
+from ..constants import (APPROVED, CATEGORY_PREFIX, MENTOR_PREFIX, OBJECTIVE_PREFIX, PARTIALLY_CLEARED, PENDING_FACULTY, PENDING_HOD,
                          REJECTED_BY_FACULTY, REJECTED_BY_HOD)
 from ..utils import s
-from .domain import is_mentor_request, is_objective_request
+from .domain import is_category_request, is_mentor_request, is_objective_request
 
 FACULTY_ACTIONS = {"approve", "deny", "pending"}
 
@@ -24,13 +24,15 @@ def faculty_transition(req: dict, action: str, note: str | None = None) -> dict 
             fields.update(assignment1=True, assignment2=True)
         elif objective:
             fields.update(assignment1=True, assignment2=False)
+        elif is_category_request(req):
+            fields.update(assignment1=True, assignment2=False)
     elif action == "deny":
         fields = {"status": REJECTED_BY_FACULTY, "facultyNote": note or "Denied by faculty"}
-        if mentor or objective:
+        if mentor or objective or is_category_request(req):
             fields.update(assignment1=False, assignment2=False)
     elif action == "pending":
         fields = {"status": PENDING_FACULTY, "facultyNote": ""}
-        if mentor or objective:
+        if mentor or objective or is_category_request(req):
             fields.update(assignment1=False, assignment2=False)
     else:
         return None
@@ -71,14 +73,18 @@ def bulk_assignments(assignments: dict[str, dict]) -> int:
     return len(ops)
 
 
-def faculty_bulk(faculty_id: str, scope: str, bulk_action: str, subject_code: str = "", objective_code: str = "") -> int:
-    """'Approve all' / 'Revoke all' for a mentor group, objective, or subject."""
+def faculty_bulk(faculty_id: str, scope: str, bulk_action: str, subject_code: str = "",
+                 objective_code: str = "", category_code: str = "") -> int:
+    """'Approve all' / 'Revoke all' for a mentor group, objective, category item, or subject."""
     revoke = bulk_action == "revoke"
     if scope == "mentor":
         flt: dict = {"facultyId": faculty_id, "subjectCode": {"$regex": f"^{MENTOR_PREFIX}"}}
         a2 = not revoke
     elif scope == "objective":
         flt = {"facultyId": faculty_id, "subjectCode": objective_code or {"$regex": f"^{OBJECTIVE_PREFIX}"}}
+        a2 = False
+    elif scope == "category" and category_code:
+        flt = {"facultyId": faculty_id, "subjectCode": f"{CATEGORY_PREFIX}{category_code}"}
         a2 = False
     elif scope == "subject" and subject_code:
         flt = {"facultyId": faculty_id, "subjectCode": subject_code}
@@ -106,13 +112,15 @@ def hod_transition(req: dict, action: str, note: str | None = None) -> dict | No
         fields: dict[str, Any] = {"status": APPROVED, "adminNote": note or "Cleared by HOD"}
         if mentor:
             fields.update(assignment1=True, assignment2=True)
+        elif is_category_request(req):
+            fields.update(assignment1=True, assignment2=False)
     elif action == "deny":
         fields = {"status": REJECTED_BY_HOD, "adminNote": note or "Denied by HOD"}
-        if mentor:
+        if mentor or is_category_request(req):
             fields.update(assignment1=False, assignment2=False)
     elif action == "pending":
         fields = {"status": PENDING_HOD, "adminNote": note or "Reopened for HOD review"}
-        if mentor:
+        if mentor or is_category_request(req):
             fields.update(assignment1=False, assignment2=False)
     else:
         return None

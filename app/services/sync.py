@@ -9,9 +9,9 @@ from __future__ import annotations
 from pymongo import UpdateOne
 
 from .. import db
-from ..constants import MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY
+from ..constants import CATEGORY_PREFIX, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY
 from ..core.logging import log
-from ..utils import is_student_in_years, s, upper
+from ..utils import is_student_in_years, normalize_year_token, s, upper
 
 _BLANK_REVIEW = {"status": PENDING_FACULTY, "assignment1": False, "assignment2": False,
                  "facultyNote": "", "adminNote": ""}
@@ -206,6 +206,134 @@ def ensure_objective_requests_for_student(student: dict | None) -> None:
         log.exception("Failed to ensure objective requests for student")
 
 
+# --- category verification -----------------------------------------------------------------
+def ensure_category_requests_for_item(item: dict | None) -> None:
+    if not item or not item.get("code"):
+        return
+    try:
+        ensure_legacy_category_subcategories()
+        item = db.verification_items().find_one({"_id": item["_id"]}) or item
+        category = db.verification_categories().find_one({"code": item.get("categoryCode")})
+        subcategory = db.verification_subcategories().find_one({"code": item.get("subcategoryCode")})
+        if not category or not subcategory:
+            return
+        code = f"{CATEGORY_PREFIX}{item['code']}"
+        reason = f"Category verification: {item['code']}"
+        everyone = list(db.students().find())
+        targets = [stu for stu in everyone if is_student_in_years(stu.get("year"), item.get("years"))]
+        target_rows = []
+        for stu in targets:
+            faculty_id = category_item_faculty(item, stu)
+            if faculty_id:
+                target_rows.append((stu, faculty_id))
+        existing = {row["rollNumber"]: row for row in db.requests().find({"subjectCode": code})}
+        ops = []
+        for stu, faculty_id in target_rows:
+            old = existing.get(stu["rollNumber"])
+            fields = {
+                **_student_fields(stu), "subjectCode": code, "subjectName": item["name"],
+                "facultyId": faculty_id, "reason": reason, "categoryCode": category["code"],
+                "categoryName": category["name"], "subcategoryCode": subcategory["code"],
+                "subcategoryName": subcategory["name"], "verificationItemCode": item["code"],
+                "assignmentMode": item["assignmentMode"],
+            }
+            if old is None or old.get("facultyId") != faculty_id:
+                fields.update(_BLANK_REVIEW)
+            ops.append(_upsert_op({"rollNumber": stu["rollNumber"], "subjectCode": code},
+                                  fields, dict(_BLANK_REVIEW)))
+        _flush(ops)
+        target_rolls = [stu["rollNumber"] for stu, _ in target_rows]
+        stale = [roll for roll in existing if roll not in target_rolls]
+        if stale:
+            db.requests().delete_many({"subjectCode": code, "rollNumber": {"$in": stale}})
+    except Exception:  # noqa: BLE001
+        log.exception("Failed to ensure category verification requests for %s", item.get("code"))
+
+
+def ensure_category_requests_for_all() -> None:
+    ensure_legacy_category_subcategories()
+    for item in db.verification_items().find():
+        ensure_category_requests_for_item(item)
+
+
+def ensure_category_requests_for_student(student: dict | None) -> None:
+    if not student or not student.get("rollNumber"):
+        return
+    try:
+        ensure_legacy_category_subcategories()
+        for item in db.verification_items().find():
+            code = f"{CATEGORY_PREFIX}{item['code']}"
+            if not is_student_in_years(student.get("year"), item.get("years")):
+                db.requests().delete_one({"rollNumber": student["rollNumber"], "subjectCode": code})
+                continue
+            faculty_id = category_item_faculty(item, student)
+            if not faculty_id:
+                db.requests().delete_one({"rollNumber": student["rollNumber"], "subjectCode": code})
+                continue
+            category = db.verification_categories().find_one({"code": item.get("categoryCode")})
+            subcategory = db.verification_subcategories().find_one({"code": item.get("subcategoryCode")})
+            if not category or not subcategory:
+                continue
+            existing = db.requests().find_one({"rollNumber": student["rollNumber"], "subjectCode": code})
+            fields = {
+                **_student_fields(student), "subjectCode": code, "subjectName": item["name"],
+                "facultyId": faculty_id, "reason": f"Category verification: {item['code']}",
+                "categoryCode": category["code"], "categoryName": category["name"],
+                "subcategoryCode": subcategory["code"], "subcategoryName": subcategory["name"],
+                "verificationItemCode": item["code"], "assignmentMode": item["assignmentMode"],
+            }
+            if existing is None or existing.get("facultyId") != faculty_id:
+                fields.update(_BLANK_REVIEW)
+            db.upsert(db.requests(), {"rollNumber": student["rollNumber"], "subjectCode": code},
+                      fields, insert_only=dict(_BLANK_REVIEW))
+    except Exception:  # noqa: BLE001
+        log.exception("Failed to ensure category verification requests for student %s", student.get("rollNumber"))
+
+
+def category_item_faculty(item: dict, student: dict) -> str | None:
+    if item.get("assignmentMode") == "mentor":
+        return s(student.get("mentorFacultyId")) or None
+
+    mappings = item.get("facultyAssignments") or []
+    if mappings:
+        for mapping in mappings:
+            if (normalize_year_token(mapping.get("year")) == normalize_year_token(student.get("year"))
+                    and (not s(mapping.get("branch")) or upper(mapping.get("branch")) == upper(student.get("branch")))
+                    and (not s(mapping.get("section")) or upper(mapping.get("section")) == upper(student.get("section")))):
+                return s(mapping.get("facultyId")) or None
+        return None
+
+    # Keep previously configured global-faculty items working until they are edited.
+    if is_student_in_years(student.get("year"), item.get("years")):
+        return s(item.get("facultyId")) or None
+    return None
+
+
+def ensure_legacy_category_subcategories() -> None:
+    for item in db.verification_items().find({"$or": [
+            {"subcategoryCode": {"$exists": False}}, {"subcategoryCode": None}, {"subcategoryCode": ""}]}):
+        category_code = s(item.get("categoryCode"))
+        if not category_code:
+            continue
+        category = db.verification_categories().find_one({"code": category_code})
+        if not category:
+            continue
+        subcategory = db.verification_subcategories().find_one({"categoryCode": category_code, "name": "General"})
+        if not subcategory:
+            code = f"{category_code}-general"
+            subcategory = db.verification_subcategories().find_one({"code": code})
+            if not subcategory:
+                subcategory = db.upsert(
+                    db.verification_subcategories(),
+                    {"code": code},
+                    {"categoryCode": category_code, "name": "General"},
+                )
+        db.verification_items().update_one(
+            {"_id": item["_id"]},
+            {"$set": db.touch({"subcategoryCode": subcategory["code"]})},
+        )
+
+
 # --- cascades -------------------------------------------------------------------------------
 def cascade_faculty_id(old: str, new: str) -> None:
     """A faculty ID changed: re-point every record that references it."""
@@ -214,6 +342,16 @@ def cascade_faculty_id(old: str, new: str) -> None:
     db.requests().update_many({"facultyId": old}, {"$set": db.touch({"facultyId": new})})
     db.students().update_many({"mentorFacultyId": old}, {"$set": db.touch({"mentorFacultyId": new})})
     db.objective_approvals().update_many({"facultyId": old}, {"$set": db.touch({"facultyId": new})})
+    db.verification_items().update_many({"facultyId": old}, {"$set": db.touch({"facultyId": new})})
+    for item in db.verification_items().find({"facultyAssignments.facultyId": old}):
+        assignments = [
+            {**assignment, "facultyId": new if assignment.get("facultyId") == old else assignment.get("facultyId")}
+            for assignment in item.get("facultyAssignments", [])
+        ]
+        db.verification_items().update_one(
+            {"_id": item["_id"]},
+            {"$set": db.touch({"facultyAssignments": assignments})},
+        )
     db.allocations().update_many({"facultyId": old}, {"$set": db.touch({"facultyId": new})})
     # Subjects reference faculty inside arrays; rewrite them so later syncs don't revert the change.
     for sub in db.subjects().find({"$or": [{"facultyIds": old}, {"sectionFaculty.facultyId": old}]}):

@@ -35,8 +35,8 @@ tests/               pytest suite
 | Area | URLs |
 |---|---|
 | Public | `/` · `/status/{roll}` (shareable link) · `/login` |
-| Faculty | `/faculty` · `/faculty/subjects[/{code}]` · `/faculty/mentor-approvals` · `/faculty/objectives` · `/faculty/mentees` · `/faculty/profile` |
-| HOD | `/hod` · `/hod/approvals/{subjects,mentees}` · `/hod/clearance[/{roll}]` · `/hod/approved` · `/hod/manage/{faculty,students,subjects,mentors,objectives}` · `/hod/profile` |
+| Faculty | `/faculty` · `/faculty/subjects[/{code}]` · `/faculty/category-approvals` · `/faculty/mentor-approvals` · `/faculty/objectives` · `/faculty/mentees` · `/faculty/profile` |
+| HOD | `/hod` · `/hod/approvals/{subjects,categories,mentees}` · `/hod/clearance[/{roll}]` · `/hod/approved` · `/hod/manage/{faculty,students,subjects,mentors,objectives,categories}` · `/hod/profile` |
 
 All Node POST/JSON endpoints keep their original paths (`/hod/students/import`, `/faculty/requests/bulk-assignments`, `/api/hod/force-approved`, …).
 
@@ -67,4 +67,12 @@ partial allotment with subject dropdown and optional overrides · allotment by s
 faculty mapping with add/remove rows (prefilled when editing) · request maintenance jobs with live progress ·
 mentor mapping, mentor objectives, objective approvals · sample CSV downloads.
 Faculty: subject approvals with two-assignment tables and **Backup save all** · approve/revoke all (subject, mentor,
-objective) · mentee list with department/year/section filters · actionable pending list for general requests · profile.
+objective, category item) · category-wise checklist verification assigned to one faculty member or each student's
+mentor, scoped to selected years · mentee list with department/year/section filters · actionable pending list for
+general requests · profile.
+
+HODs configure verification categories, subcategories, and items at `/hod/manage/categories`. Faculty-assigned items
+map each year / branch / section combination to its verifier; mentor-assigned items target each applicable student's
+assigned mentor for the selected years. Requests are generated when items or student mentor/year assignments change;
+the Generate requests action can also reconcile all configured items. Faculty review their assigned items at
+`/faculty/category-approvals`; HODs review items assigned to their own faculty account at `/hod/approvals/categories`.

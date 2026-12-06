@@ -1,0 +1,163 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% macro assignment_map_row(faculties, branches, sections, mapping={}) -%}
+<div class="assignment-map-row row-form">
+  <select name="assignmentYears" aria-label="Year" required>
+    <option value="">Year</option>{% for year in ['I','II','III','IV'] %}<option value="{{ year }}" {{ 'selected' if mapping.year == year }}>{{ year }}</option>{% endfor %}
+  </select>
+  <select name="assignmentBranches" aria-label="Branch (optional)">
+    <option value="">All branches</option>{% for branch in branches %}<option value="{{ branch }}" {{ 'selected' if mapping.branch == branch }}>{{ branch }}</option>{% endfor %}
+  </select>
+  <select name="assignmentSections" aria-label="Section (optional)">
+    <option value="">All sections</option>{% for section in sections %}<option value="{{ section }}" {{ 'selected' if mapping.section == section }}>{{ section }}</option>{% endfor %}
+  </select>
+  {{ m.faculty_select('assignmentFacultyIds', faculties, required=True, blank='Faculty') }}
+  <button type="button" class="btn btn-ghost btn-sm" data-remove-assignment-map aria-label="Remove assignment">Remove</button>
+</div>
+{%- endmacro %}
+{% macro assignment_map_editor(faculties, branches, sections, mappings=[]) -%}
+<div class="field js-mode-row assignment-map-editor">
+  <span>Faculty assignments by student group</span>
+  <div class="assignment-map-rows">
+    {% if mappings %}{% for mapping in mappings %}{{ assignment_map_row(faculties, branches, sections, mapping) }}{% endfor %}
+    {% else %}{{ assignment_map_row(faculties, branches, sections) }}{% endif %}
+  </div>
+  <button type="button" class="btn btn-ghost btn-sm" data-add-assignment-map>Add year / branch / section</button>
+  <template class="assignment-map-template">{{ assignment_map_row(faculties, branches, sections) }}</template>
+  <small class="hint">Branch and section are optional. Leave both blank to assign this year's item across all branches and sections. You can also limit either field separately.</small>
+</div>
+{%- endmacro %}
+{% block title %}Verification categories{% endblock %}
+{% block heading %}Category-wise approvals{% endblock %}
+{% block lead %}Create categories, subcategories, and verification items assigned to one faculty member per student group or to each student's mentor.{% endblock %}
+{% block head_actions %}
+<form method="post" action="/hod/verification-items/generate">{{ m.csrf() }}{{ m.next_field() }}
+  <button class="btn btn-ghost btn-sm" data-confirm="Generate or refresh requests for all configured verification items?">Generate requests</button>
+</form>
+{% endblock %}
+{% block body %}
+<div class="grid2">
+  <section class="card narrow">
+    <div class="card-head"><h3>Create category</h3></div>
+    <form method="post" action="/hod/verification-categories" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+      <label class="field"><span>Category name</span><input name="name" placeholder="Academic, Curricular &amp; Dual Degree Credentials" required></label>
+      <button class="btn btn-primary">Create category</button>
+    </form>
+  </section>
+  <section class="card">
+    <div class="card-head"><h3>Create subcategory</h3></div>
+    {% if categories %}
+    <form method="post" action="/hod/verification-subcategories" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+      <label class="field"><span>Category</span><select name="categoryCode" required>
+        <option value="">Select category</option>{% for category in categories %}<option value="{{ category.code }}">{{ category.name }}</option>{% endfor %}
+      </select></label>
+      <label class="field"><span>Subcategory name</span><input name="name" placeholder="Digital credentials" required></label>
+      <button class="btn btn-primary">Create subcategory</button>
+    </form>
+    {% else %}{{ m.empty('Create a category before adding subcategories.') }}{% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h3>Add verification item</h3></div>
+  {% if categories and categories|selectattr('subcategories')|list %}
+  <form method="post" action="/hod/verification-items" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+    <label class="field"><span>Category</span><select name="categoryCode" data-category-select required>
+      <option value="">Select category</option>{% for category in categories %}<option value="{{ category.code }}">{{ category.name }}</option>{% endfor %}
+    </select></label>
+    <label class="field"><span>Subcategory</span><select name="subcategoryCode" data-subcategory-select required>
+      <option value="">Select subcategory</option>{% for category in categories %}{% for subcategory in category.subcategories %}
+      <option value="{{ subcategory.code }}" data-category="{{ category.code }}">{{ subcategory.name }}</option>
+      {% endfor %}{% endfor %}
+    </select></label>
+    <label class="field"><span>Verification item name</span><input name="name" placeholder="NAD / DigiLocker Verification" required></label>
+    <label class="field"><span>Verification assigned to</span><select name="assignmentMode" class="js-assignment-mode" required>
+      <option value="faculty">One faculty member per year, branch, and section</option><option value="mentor">Each student's assigned mentor</option>
+    </select></label>
+    {{ assignment_map_editor(faculties, branches, sections) }}
+    <div class="js-mentor-years">{{ m.year_checks() }}</div>
+    <p class="hint">Faculty assignments define the applicable years and groups. Mentor-based items use the selected years and each student's assigned mentor.</p>
+    <button class="btn btn-primary">Add verification item</button>
+  </form>
+  {% else %}{{ m.empty('Create a category and subcategory before adding verification items.') }}{% endif %}
+</section>
+
+{% if not categories %}{{ m.empty('No categories created yet. Use the checklist categories as a starting point.') }}
+{% else %}
+<div class="category-grid">{% for category in categories %}{% set category_number = loop.index %}
+  <details class="card category-config">
+    <summary><span>{{ loop.index }}. {{ category.name }}</span><span class="badge">{{ category.subcategories|length }} subcategories</span></summary>
+    <div class="card-head">
+      <div class="actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="category-dialog"
+                data-action="/hod/verification-categories/{{ category.id }}/update"
+                data-json='{{ {"name": category.name}|tojson|forceescape }}'>Rename</button>
+        {{ m.confirm_form('/hod/verification-categories/' ~ category.id ~ '/delete', 'Delete category', 'Delete this category, all its subcategories, verification items, and requests?') }}
+      </div>
+    </div>
+    <form method="post" action="/hod/verification-subcategories" class="row-form">{{ m.csrf() }}{{ m.next_field() }}
+      <input type="hidden" name="categoryCode" value="{{ category.code }}">
+      <input name="name" placeholder="New subcategory name" aria-label="New subcategory name" required>
+      <button class="btn btn-primary btn-sm">Add subcategory</button>
+    </form>
+    {% if category.subcategories %}
+    {% for subcategory in category.subcategories %}{% set subcategory_number = loop.index %}
+    <details class="card category-config subcategory-config">
+      <summary><span>{{ category_number }}.{{ subcategory_number }} {{ subcategory.name }}</span><span class="badge">{{ subcategory["items"]|length }} item{{ 's' if subcategory["items"]|length != 1 }}</span></summary>
+      <div class="card-head"><div class="actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="subcategory-dialog"
+                data-action="/hod/verification-subcategories/{{ subcategory.id }}/update"
+                data-json='{{ {"name": subcategory.name}|tojson|forceescape }}'>Rename</button>
+        {{ m.confirm_form('/hod/verification-subcategories/' ~ subcategory.id ~ '/delete', 'Delete subcategory', 'Delete this subcategory, its verification items, and their requests?') }}
+      </div></div>
+      {% if subcategory["items"] %}
+      <div class="table-wrap"><table><thead><tr><th>Verification item</th><th>Assigned to</th><th>Year / branch / section → faculty</th><th></th></tr></thead><tbody>
+        {% for item in subcategory["items"] %}<tr>
+          <td><strong>{{ category_number }}.{{ subcategory_number }}.{{ loop.index }} {{ item.name }}</strong></td>
+          <td>{{ 'Each student’s mentor' if item.assignmentMode == 'mentor' else 'Assigned faculty' }}</td>
+          <td>{% if item.assignmentMode == 'mentor' %}{{ item.years|join(', ') }}
+            {% else %}{% for mapping in item.facultyAssignments %}<div>{{ mapping.year }} / {{ mapping.branch or 'All branches' }} / {{ mapping.section or 'All sections' }} → {{ (faculties|selectattr('facultyId','equalto',mapping.facultyId)|map(attribute='name')|first) or mapping.facultyId }}</div>{% endfor %}{% endif %}</td>
+          <td class="actions">
+            <button type="button" class="btn btn-ghost btn-sm" data-edit data-dialog="item-dialog"
+                    data-action="/hod/verification-items/{{ item.id }}/update"
+                    data-json='{{ {"categoryCode": item.categoryCode, "subcategoryCode": item.subcategoryCode, "name": item.name, "assignmentMode": item.assignmentMode, "facultyAssignments": item.facultyAssignments or []}|tojson|forceescape }}'
+                    data-checks='{{ {"years": item.years}|tojson|forceescape }}'>Edit</button>
+            {{ m.confirm_form('/hod/verification-items/' ~ item.id ~ '/delete', 'Delete', 'Delete this verification item and its student requests?') }}
+          </td>
+        </tr>{% endfor %}
+      </tbody></table></div>
+      {% else %}{{ m.empty('No verification items in this subcategory yet.') }}{% endif %}
+    </details>
+    {% endfor %}
+    {% else %}{{ m.empty('No subcategories created for this category yet.') }}{% endif %}
+  </details>
+{% endfor %}</div>
+{% endif %}
+
+<dialog id="category-dialog"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+  <h3>Rename category</h3><label class="field"><span>Category name</span><input name="name" required></label>
+  <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></dialog>
+<dialog id="subcategory-dialog"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+  <h3>Rename subcategory</h3><label class="field"><span>Subcategory name</span><input name="name" required></label>
+  <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save</button></div>
+</form></dialog>
+<dialog id="item-dialog"><form method="post" class="stack">{{ m.csrf() }}{{ m.next_field() }}
+  <h3>Edit verification item</h3>
+  <label class="field"><span>Category</span><select name="categoryCode" data-category-select required>
+    {% for category in categories %}<option value="{{ category.code }}">{{ category.name }}</option>{% endfor %}
+  </select></label>
+  <label class="field"><span>Subcategory</span><select name="subcategoryCode" data-subcategory-select required>
+    {% for category in categories %}{% for subcategory in category.subcategories %}
+    <option value="{{ subcategory.code }}" data-category="{{ category.code }}">{{ subcategory.name }}</option>
+    {% endfor %}{% endfor %}
+  </select></label>
+  <label class="field"><span>Verification item name</span><input name="name" required></label>
+  <label class="field"><span>Verification assigned to</span><select name="assignmentMode" class="js-assignment-mode" required>
+    <option value="faculty">One faculty member per year, branch, and section</option><option value="mentor">Each student's assigned mentor</option>
+  </select></label>
+  {{ assignment_map_editor(faculties, branches, sections) }}
+  <div class="js-mentor-years">{{ m.year_checks() }}</div>
+  <div class="dlg-actions"><button type="button" class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary">Save changes</button></div>
+</form></dialog>
+{% endblock %}
