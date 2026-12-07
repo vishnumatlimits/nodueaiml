@@ -14,6 +14,35 @@
   </section>
 
   {{ st_tables(data) }}
+
+  <section class="card" style="margin-top: 1.5rem;">
+    <h3>Verification Declaration</h3>
+    <p>I hereby certify that the data submitted by the student(s) under this department have been verified as per the above checklist and supporting documents have been collected for institutional records and IQAC audit.</p>
+
+    <table style="width: 100%; border-collapse: collapse; margin: 1.5rem 0;">
+      <thead>
+        <tr>
+          <th style="border: 1px solid currentColor; padding: 0.6rem; text-align: left;">Name of the Department</th>
+          <th style="border: 1px solid currentColor; padding: 0.6rem; text-align: left;">Mentor</th>
+          <th style="border: 1px solid currentColor; padding: 0.6rem; text-align: left;">Signature</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td style="border: 1px solid currentColor; padding: 1.2rem 0.6rem;">{{ st.branch or '' }}</td>
+          <td style="border: 1px solid currentColor; padding: 1.2rem 0.6rem;"></td>
+          <td style="border: 1px solid currentColor; padding: 1.2rem 0.6rem;"></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 2.5rem; padding-top: 0.5rem;">
+      <span><strong>Verified by (HOD)</strong></span>
+      <span><strong>Signature</strong></span>
+      <span><strong>Date</strong></span>
+    </div>
+  </section>
+  
   <p class="hint center">This page refreshes automatically when approvals change.</p>
 </div>
 {% endblock %}
