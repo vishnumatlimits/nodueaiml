@@ -36,6 +36,11 @@
 
   // ---- mobile sidebar -----------------------------------------------------------------
   $$('[data-toggle-sidebar]').forEach((b) => b.addEventListener('click', () => document.body.classList.toggle('nav-open')));
+  $$('[data-print-page]').forEach((button) => button.addEventListener('click', () => window.print()));
+  $$('[data-category-details]').forEach((button) => button.addEventListener('click', () => {
+    const open = button.dataset.categoryDetails === 'open';
+    $$('.category-approvals details').forEach((details) => { details.open = open; });
+  }));
 
   // ---- live filters: text box + dropdowns (options are built from data-<key> on rows) ---------
   const norm = (v) => (v || '').trim();

@@ -18,7 +18,8 @@ def test_pure_helpers():
 def test_public_pages(seeded):
     assert seeded.get("/").status_code == 200
     r = seeded.get("/status/21a01")
-    assert r.status_code == 200 and "Programming" in r.text and "Prof. Rao" in r.text
+    assert (r.status_code == 200 and "Programming" in r.text and "Prof. Rao" in r.text
+            and "Print / Save as PDF" in r.text)
     assert seeded.get("/status/NOPE").status_code == 404
     api = seeded.get("/api/status/21A01").json()
     assert "mentorNotes" not in api["student"] and api["subjects"][0]["hasRequest"]
@@ -263,6 +264,35 @@ def test_category_verification_faculty_and_mentor_assignments(seeded):
     management_page = seeded.get("/hod/manage/categories").text
     assert ("Category-wise approvals" in management_page and "Each student's assigned mentor" in management_page
             and "Digital credentials" in management_page)
+
+
+def test_faculty_can_approve_all_pending_requests_in_category(seeded):
+    tok = login(seeded, "FAC1")
+    db.verification_categories().insert_one({"code": "bulk-category", "name": "Bulk category"})
+    db.requests().insert_many([
+        {"rollNumber": "21A01", "subjectCode": "CATEGORY::bulk-one", "categoryCode": "bulk-category",
+         "verificationItemCode": "bulk-one", "facultyId": "FAC1", "status": "Pending Faculty"},
+        {"rollNumber": "21A02", "subjectCode": "CATEGORY::bulk-two", "categoryCode": "bulk-category",
+         "verificationItemCode": "bulk-two", "facultyId": "FAC1", "status": "Pending Faculty"},
+        {"rollNumber": "21A03", "subjectCode": "CATEGORY::other", "categoryCode": "another-category",
+         "verificationItemCode": "other", "facultyId": "FAC1", "status": "Pending Faculty"},
+        {"rollNumber": "21A04", "subjectCode": "CATEGORY::other-faculty", "categoryCode": "bulk-category",
+         "verificationItemCode": "other-faculty", "facultyId": "FAC2", "status": "Pending Faculty"},
+    ])
+
+    page = seeded.get("/faculty/category-approvals").text
+    assert "Approve all in category" in page and "Jump to category" in page and "Expand all" in page
+    response = seeded.post(
+        "/faculty/requests/approve-all",
+        headers={"X-CSRF-Token": tok, "Accept": "application/json"},
+        json={"scope": "category_group", "categoryCode": "bulk-category", "bulkAction": "approve"},
+    )
+
+    assert response.json()["updatedCount"] == 2
+    assert db.requests().find_one({"subjectCode": "CATEGORY::bulk-one"})["status"] == "Approved"
+    assert db.requests().find_one({"subjectCode": "CATEGORY::bulk-two"})["status"] == "Approved"
+    assert db.requests().find_one({"subjectCode": "CATEGORY::other"})["status"] == "Pending Faculty"
+    assert db.requests().find_one({"subjectCode": "CATEGORY::other-faculty"})["status"] == "Pending Faculty"
 
 
 def test_category_item_routes_faculty_by_year_branch_and_section(seeded):

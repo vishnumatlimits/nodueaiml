@@ -7,8 +7,27 @@
 {% if not groups %}{{ m.empty('No category verification items are assigned to you yet.') }}
 {% else %}
 {{ m.filter_box() }}
+<nav class="category-jump card" aria-label="Category navigation">
+  <strong>Jump to category</strong>
+  <div class="actions">
+    {% for category in groups %}<a class="btn btn-ghost btn-sm" href="#category-{{ loop.index }}">{{ category.serial }}. {{ category.name }}</a>{% endfor %}
+  </div>
+  <div class="actions">
+    <button class="btn btn-ghost btn-sm" type="button" data-category-details="open">Expand all</button>
+    <button class="btn btn-ghost btn-sm" type="button" data-category-details="close">Collapse all</button>
+  </div>
+</nav>
+<div class="category-approvals">
 {% for category in groups %}
-<section class="card"><div class="card-head"><h3>{{ category.serial }}. {{ category.name }}</h3><span class="badge">{{ category.subcategories|length }} subcategor{{ 'y' if category.subcategories|length == 1 else 'ies' }}</span></div>
+<section class="card" id="category-{{ loop.index }}"><div class="card-head">
+  <div><h3>{{ category.serial }}. {{ category.name }}</h3><span class="badge">{{ category.subcategories|length }} subcategor{{ 'y' if category.subcategories|length == 1 else 'ies' }}</span></div>
+  <form method="post" action="/faculty/requests/approve-all">{{ m.csrf() }}{{ m.next_field() }}
+    <input type="hidden" name="scope" value="category_group">
+    <input type="hidden" name="categoryCode" value="{{ category.code }}">
+    <input type="hidden" name="bulkAction" value="approve">
+    <button class="btn btn-primary btn-sm" data-confirm="Approve all pending requests in {{ category.name }}?">Approve all in category</button>
+  </form>
+</div>
   {% for subcategory in category.subcategories %}
   <details class="grp category-item"><summary><span>{{ subcategory.serial }} {{ subcategory.name }}</span><span class="muted">{{ subcategory["items"]|length }} item{{ 's' if subcategory["items"]|length != 1 }}</span></summary>
     {% for item in subcategory["items"] %}
@@ -25,5 +44,6 @@
   {% endfor %}
 </section>
 {% endfor %}
+</div>
 {% endif %}
 {% endblock %}

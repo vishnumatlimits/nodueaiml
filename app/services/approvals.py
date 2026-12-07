@@ -86,6 +86,9 @@ def faculty_bulk(faculty_id: str, scope: str, bulk_action: str, subject_code: st
     elif scope == "category" and category_code:
         flt = {"facultyId": faculty_id, "subjectCode": f"{CATEGORY_PREFIX}{category_code}"}
         a2 = False
+    elif scope == "category_group" and category_code:
+        flt = {"facultyId": faculty_id, "categoryCode": category_code}
+        a2 = False
     elif scope == "subject" and subject_code:
         flt = {"facultyId": faculty_id, "subjectCode": subject_code}
         a2 = not revoke
