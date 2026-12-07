@@ -93,6 +93,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <script>
   async function downloadNoDuePdf() {
     const root = document.getElementById('status-root');
@@ -100,24 +101,45 @@
     const roll = root.dataset.roll || 'status';
     const originalText = btn.innerHTML;
 
+    if (typeof html2pdf === 'undefined') {
+      alert('PDF library blocked by network or CSP. Opening print view instead.');
+      window.print();
+      return;
+    }
+
     btn.disabled = true;
     btn.innerHTML = 'Generating PDF...';
     root.classList.add('pdf-exporting');
 
     const opt = {
-      margin: [10, 10, 10, 10],
+      margin: [8, 8, 8, 8],
       filename: `No-Due_${roll}.pdf`,
-      image: { type: 'jpeg', quality: 0.98 },
-      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
-      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
-      pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+      image: { type: 'jpeg', quality: 0.92 },
+      html2canvas: { scale: 1.5, useCORS: true, backgroundColor: '#ffffff', logging: false },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
     };
 
     try {
-      await html2pdf().set(opt).from(root).save();
+      const worker = html2pdf().set(opt).from(root);
+      const pdfBlob = await worker.outputPdf('blob');
+      const blobUrl = URL.createObjectURL(pdfBlob);
+
+      // Standard download trigger
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `No-Due_${roll}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      // Fallback for iOS Safari & in-app browsers that ignore a.download on blobs
+      setTimeout(() => {
+        if (/iPhone|iPad|iPod|wv/i.test(navigator.userAgent)) {
+          window.open(blobUrl, '_blank');
+        }
+      }, 300);
     } catch (err) {
-      console.error('PDF generation failed:', err);
-      alert('Could not generate PDF. Please try opening in Chrome/Safari.');
+      alert('PDF Error: ' + (err.message || err));
     } finally {
       root.classList.remove('pdf-exporting');
       btn.disabled = false;
@@ -125,4 +147,5 @@
     }
   }
 </script>
+
 {% endblock %}
