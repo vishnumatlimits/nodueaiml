@@ -19,7 +19,10 @@ def test_public_pages(seeded):
     assert seeded.get("/").status_code == 200
     r = seeded.get("/status/21a01")
     assert (r.status_code == 200 and "Programming" in r.text and "Prof. Rao" in r.text
-            and "Print / Save as PDF" in r.text)
+            and "Print / Save as PDF" in r.text and "/static/js/app.js?v=" in r.text
+            and "/static/css/app.css?v=" in r.text)
+    assert r.headers["cache-control"] == "no-store"
+    assert seeded.get("/static/js/app.js").headers["cache-control"] == "no-cache, must-revalidate"
     assert seeded.get("/status/NOPE").status_code == 404
     api = seeded.get("/api/status/21A01").json()
     assert "mentorNotes" not in api["student"] and api["subjects"][0]["hasRequest"]

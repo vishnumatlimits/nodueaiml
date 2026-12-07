@@ -9,7 +9,7 @@
   <link rel="icon" href="/static/img/logo.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap">
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="/static/css/app.css?v={{ static_version }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
 <a class="skip" href="#main">Skip to content</a>
@@ -37,6 +37,6 @@
 <div id="toasts" class="toasts" aria-live="polite">
   {% for f in flashes %}<div class="toast {{ f.level }}" role="status">{{ f.message }}</div>{% endfor %}
 </div>
-<script src="/static/js/app.js" defer></script>
+<script src="/static/js/app.js?v={{ static_version }}" defer></script>
 </body>
 </html>

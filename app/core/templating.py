@@ -1,6 +1,7 @@
 """Jinja2 environment, flash messages, navigation and the shared `render()` helper."""
 from __future__ import annotations
 
+from hashlib import sha256
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,10 @@ from .config import get_settings
 from .security import csrf_token, current_user
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+STATIC_VERSION = sha256(
+    (BASE_DIR / "static" / "css" / "app.css").read_bytes()
+    + (BASE_DIR / "static" / "js" / "app.js").read_bytes()
+).hexdigest()[:12]
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 def _json_default(value):
     """Mongo values (ObjectId, datetime) that plain json cannot encode."""
@@ -97,6 +102,7 @@ def render(request: Request, name: str, status_code: int = 200, **context: Any) 
         "csrf_token": csrf_token(request),
         "flashes": pop_flashes(request),
         "app_name": cfg.app_name,
+        "static_version": STATIC_VERSION,
         "path": request.url.path,
         "sso_enabled": cfg.sso_configured,
         "is_hod": bool(user and user.get("role") == ROLE_HOD),

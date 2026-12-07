@@ -55,8 +55,10 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
-        if request.url.path.startswith(("/hod", "/faculty", "/login", "/api")):
+        if request.url.path.startswith(("/hod", "/faculty", "/login", "/api", "/status")):
             response.headers.setdefault("Cache-Control", "no-store")
+        elif request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
         return response
 
     app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
