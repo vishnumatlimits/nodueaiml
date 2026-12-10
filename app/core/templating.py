@@ -88,6 +88,7 @@ HOD_NAV = [
         ("Mentors", "/hod/manage/mentors", "users"),
         ("Objective approvals", "/hod/manage/objectives", "target"),
         ("Verification categories", "/hod/manage/categories", "list"),
+        ("Requests management", "/hod/manage/requests", "settings"),
     ]),
     ("Account", [("Profile", "/hod/profile", "settings")]),
 ]

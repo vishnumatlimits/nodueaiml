@@ -10,7 +10,7 @@ from .. import db
 from ..constants import APPROVED, CATEGORY_PREFIX, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY
 from ..core.logging import log
 from ..utils import is_student_in_years, normalize_year_token, s, upper
-from .domain import pick_best_mentor_request
+from .domain import enabled_request_filter, pick_best_mentor_request
 
 
 def find_student(roll: str) -> dict | None:
@@ -22,7 +22,8 @@ def _student_subjects(student: dict) -> list[dict]:
     flt: dict = {"year": student.get("year") or None, "semester": student.get("semester") or None}
     if student.get("branch"):
         flt["$or"] = [{"branch": student["branch"]}, {"branches": student["branch"]}]
-    return list(db.subjects().find(flt).sort("subjectCode", 1))
+    return [subject for subject in db.subjects().find(flt).sort("subjectCode", 1)
+            if subject.get("requestsEnabled") is not False]
 
 
 def _subject_assignments(student: dict, subjects: list[dict]) -> dict[str, tuple[str | None, bool, bool]]:
@@ -102,11 +103,13 @@ def _subject_statuses(student: dict, subjects: list[dict], reqs: list[dict]) -> 
 
 
 def _mentor_info(student: dict) -> dict | None:
-    applicable = [m for m in db.mentor_subjects().find().sort("code", 1) if is_student_in_years(student.get("year"), m.get("years"))]
+    applicable = [m for m in db.mentor_subjects().find().sort("code", 1)
+                  if m.get("requestsEnabled") is not False and is_student_in_years(student.get("year"), m.get("years"))]
     if not applicable:
         return None
     codes = [f"{MENTOR_PREFIX}{m['code']}" for m in applicable]
-    rows = list(db.requests().find({"rollNumber": student["rollNumber"], "subjectCode": {"$in": codes}}))
+    rows = list(db.requests().find(enabled_request_filter(
+        {"rollNumber": student["rollNumber"], "subjectCode": {"$in": codes}})))
     if not rows:
         return None
     by_code: dict[str, list[dict]] = {}
@@ -136,8 +139,12 @@ def _objective_info(student: dict) -> dict | None:
     applicable = [o for o in db.objective_approvals().find().sort("createdAt", 1) if is_student_in_years(student.get("year"), o.get("years"))]
     if not applicable:
         return None
+    applicable = [objective for objective in applicable if objective.get("requestsEnabled") is not False]
+    if not applicable:
+        return None
     codes = [f"{OBJECTIVE_PREFIX}{o['code']}" for o in applicable]
-    reqs = {r["subjectCode"]: r for r in db.requests().find({"rollNumber": student["rollNumber"], "subjectCode": {"$in": codes}})}
+    reqs = {r["subjectCode"]: r for r in db.requests().find(enabled_request_filter(
+        {"rollNumber": student["rollNumber"], "subjectCode": {"$in": codes}}))}
     names = {f["facultyId"]: f["name"] for f in db.faculties().find({"facultyId": {"$in": [o["facultyId"] for o in applicable]}})}
     view = []
     for o in applicable:
@@ -150,13 +157,16 @@ def _objective_info(student: dict) -> dict | None:
 
 
 def _category_info(student: dict) -> list[dict]:
-    requests = list(db.requests().find({
+    requests = list(db.requests().find(enabled_request_filter({
         "rollNumber": student["rollNumber"],
         "subjectCode": {"$regex": f"^{CATEGORY_PREFIX}"},
-    }))
-    categories = list(db.verification_categories().find().sort([("createdAt", 1), ("_id", 1)]))
-    subcategories = list(db.verification_subcategories().find().sort([("createdAt", 1), ("_id", 1)]))
-    verification_items = list(db.verification_items().find().sort([("createdAt", 1), ("_id", 1)]))
+    })))
+    categories = [category for category in db.verification_categories().find().sort(
+        [("createdAt", 1), ("_id", 1)]) if category.get("requestsEnabled") is not False]
+    subcategories = [subcategory for subcategory in db.verification_subcategories().find().sort(
+        [("createdAt", 1), ("_id", 1)]) if subcategory.get("requestsEnabled") is not False]
+    verification_items = [item for item in db.verification_items().find().sort(
+        [("createdAt", 1), ("_id", 1)]) if item.get("requestsEnabled") is not False]
     category_order = {category["code"]: index for index, category in enumerate(categories, 1)}
     subcategory_order: dict[str, dict[str, int]] = {}
     for subcategory in subcategories:
@@ -226,8 +236,10 @@ def build_student_status(roll: str) -> dict[str, Any] | None:
     if not student:
         return None
     subjects = _student_subjects(student)
-    reqs = list(db.requests().find({"rollNumber": student["rollNumber"],
-                                    "subjectCode": {"$in": [x["subjectCode"] for x in subjects]}}))
+    reqs = list(db.requests().find(enabled_request_filter({
+        "rollNumber": student["rollNumber"],
+        "subjectCode": {"$in": [x["subjectCode"] for x in subjects]},
+    })))
     try:
         mentor = _mentor_info(student)
         objective = _objective_info(student)

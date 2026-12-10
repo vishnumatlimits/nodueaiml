@@ -11,6 +11,7 @@ from ..core.security import AuthRequired, require_hod, verify_csrf
 from ..core.templating import flash, render
 from ..services import admin, approvals, background, csv_import, sync
 from ..services import auth as auth_service
+from ..services.domain import enabled_request_filter
 from ..services import workspace as ws
 from ..services.student_status import build_student_status
 from ..utils import s
@@ -167,7 +168,7 @@ def sample_students(_: dict = Depends(require_hod)): return _csv("sample-student
 # --- approval actions ---------------------------------------------------------------------------------
 def _load_editable(request: Request, request_id: str) -> dict:
     _id = db.oid(request_id)
-    req = db.requests().find_one({"_id": _id}) if _id else None
+    req = db.requests().find_one(enabled_request_filter({"_id": _id})) if _id else None
     if not req:
         raise HTTPException(404, "Request not found")
     if not approvals.hod_can_edit(req, _me(request)["facultyId"]):

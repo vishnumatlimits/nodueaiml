@@ -8,7 +8,7 @@ from typing import Any
 from pymongo.errors import DuplicateKeyError
 
 from .. import db
-from ..constants import MENTOR_PREFIX, OBJECTIVE_PREFIX, ROLE_FACULTY, ROLE_HOD
+from ..constants import CATEGORY_PREFIX, MENTOR_PREFIX, OBJECTIVE_PREFIX, ROLE_FACULTY, ROLE_HOD
 from ..core.logging import log
 from ..core.security import hash_password
 from ..utils import as_list, normalize_year_token, s, slugify, upper
@@ -532,6 +532,97 @@ def delete_verification_item(item_id: str) -> Result:
     db.requests().delete_many({"subjectCode": f"CATEGORY::{item['code']}"})
     db.verification_items().delete_one({"_id": _id})
     return ok(f"Verification item “{item['name']}” and its requests deleted.")
+
+
+def set_requests_enabled(kind: str, record_id: str, enabled: bool) -> Result:
+    collections = {
+        "subject": db.subjects(),
+        "mentor": db.mentor_subjects(),
+        "objective": db.objective_approvals(),
+        "category": db.verification_categories(),
+        "subcategory": db.verification_subcategories(),
+    }
+    collection = collections.get(kind)
+    _id = db.oid(record_id)
+    if not collection or not _id:
+        return fail("Invalid request group.")
+    if kind in {"category", "subcategory"}:
+        sync.ensure_legacy_category_subcategories()
+    record = collection.find_one({"_id": _id})
+    if not record:
+        return fail("Request group not found.")
+    collection.update_one({"_id": _id}, {"$set": db.touch({"requestsEnabled": enabled})})
+    record["requestsEnabled"] = enabled
+
+    if kind == "subject":
+        request_filter = {"subjectCode": record.get("subjectCode")}
+        branches = [branch for branch in (record.get("branches") or []) if branch]
+        if branches:
+            request_filter["branch"] = {"$in": branches}
+        elif record.get("branch") is None:
+            request_filter["$or"] = [{"branch": {"$exists": False}}, {"branch": None}, {"branch": ""}]
+        else:
+            request_filter["branch"] = record["branch"]
+        for field in ("year", "semester"):
+            if record.get(field):
+                request_filter[field] = record[field]
+        db.requests().update_many(request_filter, {"$set": db.touch({"requestsEnabled": enabled})})
+        if enabled:
+            sync.refresh_subject(record)
+    elif kind == "mentor":
+        request_filter = {"subjectCode": f"{MENTOR_PREFIX}{record['code']}"}
+        db.requests().update_many(request_filter, {"$set": db.touch({"requestsEnabled": enabled})})
+        if enabled:
+            for faculty_id in db.students().distinct("mentorFacultyId"):
+                sync.ensure_mentor_requests_for_faculty(faculty_id)
+    elif kind == "objective":
+        request_filter = {"subjectCode": f"{OBJECTIVE_PREFIX}{record['code']}"}
+        db.requests().update_many(request_filter, {"$set": db.touch({"requestsEnabled": enabled})})
+        if enabled:
+            sync.ensure_objective_requests_for_objective(record)
+    else:
+        item_filter = {"categoryCode": record["code"]} if kind == "category" else {
+            "subcategoryCode": record["code"]}
+        item_codes = [item["code"] for item in db.verification_items().find(item_filter, {"code": 1})]
+        item_subject_codes = [f"{CATEGORY_PREFIX}{code}" for code in item_codes]
+        definition_key = "categoryCode" if kind == "category" else "subcategoryCode"
+        request_filter = {"$or": [
+            {definition_key: record["code"]},
+            {"verificationItemCode": {"$in": item_codes}},
+            {"subjectCode": {"$in": item_subject_codes}},
+        ]}
+        for request_row in db.requests().find(
+                request_filter, {"_id": 1, "subjectCode": 1, "categoryCode": 1,
+                                 "subcategoryCode": 1, "verificationItemCode": 1}):
+            item_code = request_row.get("verificationItemCode")
+            if not item_code and s(request_row.get("subjectCode")).startswith(CATEGORY_PREFIX):
+                item_code = s(request_row.get("subjectCode"))[len(CATEGORY_PREFIX):]
+            item = db.verification_items().find_one({"code": item_code}) if item_code else None
+            category_code = request_row.get("categoryCode") or (item or {}).get("categoryCode")
+            subcategory_code = request_row.get("subcategoryCode") or (item or {}).get("subcategoryCode")
+            subcategory = db.verification_subcategories().find_one({"code": subcategory_code})
+            category = db.verification_categories().find_one({"code": category_code})
+            active = bool(category and category.get("requestsEnabled") is not False
+                          and subcategory and subcategory.get("requestsEnabled") is not False)
+            request_fields = {"requestsEnabled": active}
+            if item and category and subcategory:
+                request_fields.update({
+                    "categoryCode": category["code"],
+                    "categoryName": category.get("name") or "",
+                    "subcategoryCode": subcategory["code"],
+                    "subcategoryName": subcategory.get("name") or "",
+                    "verificationItemCode": item["code"],
+                    "assignmentMode": item.get("assignmentMode") or "faculty",
+                })
+            db.requests().update_one(
+                {"_id": request_row["_id"]},
+                {"$set": db.touch(request_fields)},
+            )
+        if enabled:
+            sync.ensure_category_requests_for_all()
+
+    action = "enabled" if enabled else "disabled"
+    return ok(f"Requests {action} for {record.get('name') or record.get('subjectName') or record.get('subjectCode')}.")
 
 
 # --- bulk maintenance -------------------------------------------------------------------------

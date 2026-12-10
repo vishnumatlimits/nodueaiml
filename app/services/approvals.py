@@ -9,7 +9,7 @@ from .. import db
 from ..constants import (APPROVED, CATEGORY_PREFIX, MENTOR_PREFIX, OBJECTIVE_PREFIX, PARTIALLY_CLEARED, PENDING_FACULTY, PENDING_HOD,
                          REJECTED_BY_FACULTY, REJECTED_BY_HOD)
 from ..utils import s
-from .domain import is_category_request, is_mentor_request, is_objective_request
+from .domain import enabled_request_filter, is_category_request, is_mentor_request, is_objective_request
 
 FACULTY_ACTIONS = {"approve", "deny", "pending"}
 
@@ -94,6 +94,7 @@ def faculty_bulk(faculty_id: str, scope: str, bulk_action: str, subject_code: st
         a2 = not revoke
     else:
         return 0
+    flt = enabled_request_filter(flt)
     if not revoke:
         flt["status"] = PENDING_FACULTY
     res = db.requests().update_many(flt, {"$set": db.touch({
@@ -132,8 +133,8 @@ def hod_transition(req: dict, action: str, note: str | None = None) -> dict | No
 
 def hod_approve_all_mentees(hod_faculty_id: str) -> int:
     res = db.requests().update_many(
-        {"facultyId": hod_faculty_id, "subjectCode": {"$regex": f"^{MENTOR_PREFIX}"},
-         "status": {"$in": [PENDING_FACULTY, PENDING_HOD]}},
+        enabled_request_filter({"facultyId": hod_faculty_id, "subjectCode": {"$regex": f"^{MENTOR_PREFIX}"},
+                                "status": {"$in": [PENDING_FACULTY, PENDING_HOD]}}),
         {"$set": db.touch({"status": APPROVED, "adminNote": "Cleared by HOD (bulk)", "assignment1": True, "assignment2": True})})
     return res.modified_count
 
@@ -142,7 +143,7 @@ def force_approve(request_ids: list[str]) -> int:
     ids = db.oids(request_ids)
     if not ids:
         return 0
-    res = db.requests().update_many({"_id": {"$in": ids}}, {"$set": db.touch({
+    res = db.requests().update_many(enabled_request_filter({"_id": {"$in": ids}}), {"$set": db.touch({
         "status": APPROVED, "adminNote": "Force approved by HOD", "assignment1": True, "assignment2": True})})
     return res.modified_count
 

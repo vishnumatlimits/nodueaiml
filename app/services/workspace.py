@@ -7,6 +7,7 @@ from .. import db
 from ..constants import APPROVED, MENTOR_PREFIX, OBJECTIVE_PREFIX, PENDING_FACULTY, PENDING_HOD
 from ..utils import approval_row_key, natural_key, s, upper, year_key
 from .domain import (build_faculty_analytics, build_hod_analytics, group_by_year_section_department,
+                     enabled_request_filter,
                      group_mentor_requests, group_subjects, is_category_request, is_mentor_request, is_objective_request,
                      partition_requests)
 from .student_status import subject_faculty_assignments
@@ -18,7 +19,8 @@ class FacultyWorkspace:
 
     def __init__(self, me: dict):
         self.me = me
-        flt = {"$or": [{"facultyId": me["facultyId"]}, {"facultyId": {"$exists": False}}, {"facultyId": None}]}
+        flt = enabled_request_filter(
+            {"$or": [{"facultyId": me["facultyId"]}, {"facultyId": {"$exists": False}}, {"facultyId": None}]})
         self.rows = db.with_ids(list(db.requests().find(flt).sort("createdAt", -1)))
         self.parts = partition_requests(self.rows)
 
@@ -75,13 +77,13 @@ class FacultyWorkspace:
 
 # --- HOD ----------------------------------------------------------------------------------------
 def hod_analytics() -> dict:
-    rows = list(db.requests().find({}, {"status": 1, "subjectCode": 1, "reason": 1, "rollNumber": 1,
-                                         "assignment1": 1, "assignment2": 1}))
+    rows = list(db.requests().find(enabled_request_filter(), {"status": 1, "subjectCode": 1, "reason": 1, "rollNumber": 1,
+                                                               "assignment1": 1, "assignment2": 1}))
     return build_hod_analytics(rows)
 
 
 def hod_own_requests(me: dict) -> list[dict]:
-    return db.with_ids(list(db.requests().find({"facultyId": me["facultyId"]}).sort("createdAt", -1)))
+    return db.with_ids(list(db.requests().find(enabled_request_filter({"facultyId": me["facultyId"]})).sort("createdAt", -1)))
 
 
 def category_approval_groups(rows: list[dict]) -> list[dict]:
@@ -208,7 +210,8 @@ def hod_mentee_groups(me: dict) -> list[dict]:
 
 def students_by_department() -> list[dict]:
     pending = {upper(r["rollNumber"]) for r in db.requests().find(
-        {"status": {"$in": [PENDING_FACULTY, PENDING_HOD]}}, {"rollNumber": 1}) if r.get("rollNumber")}
+        enabled_request_filter({"status": {"$in": [PENDING_FACULTY, PENDING_HOD]}}),
+        {"rollNumber": 1}) if r.get("rollNumber")}
     tree: dict[str, dict[str, dict[str, list]]] = {}
     for st in db.students().find().sort("rollNumber", 1):
         dept = s(st.get("department")) or "Unassigned Department"
@@ -231,7 +234,8 @@ def student_pending_approvals(roll: str) -> dict | None:
     if not student:
         return None
     assignments = subject_faculty_assignments(student)
-    pending = [r for r in db.requests().find({"rollNumber": student["rollNumber"]}).sort("createdAt", -1)
+    pending = [r for r in db.requests().find(
+        enabled_request_filter({"rollNumber": student["rollNumber"]})).sort("createdAt", -1)
                if s(r.get("status")) in (PENDING_FACULTY, PENDING_HOD)]
     pending = [r for r in pending if is_mentor_request(r) or is_objective_request(r) or
                is_category_request(r) or
@@ -262,7 +266,8 @@ def force_approved_items() -> list[dict]:
     approved = list(db.students().find({"hodApproval.approved": True}).sort(
         [("hodApproval.updatedAt", -1), ("rollNumber", 1)]))
     rows_by_roll: dict[str, list[dict]] = {}
-    for r in db.requests().find({"rollNumber": {"$in": [a["rollNumber"] for a in approved]}}).sort("createdAt", -1):
+    for r in db.requests().find(enabled_request_filter(
+            {"rollNumber": {"$in": [a["rollNumber"] for a in approved]}})).sort("createdAt", -1):
         rows_by_roll.setdefault(upper(r.get("rollNumber")), []).append(r)
     items = []
     for st in approved:

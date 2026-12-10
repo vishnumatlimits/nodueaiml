@@ -25,6 +25,11 @@ def is_category_request(r: dict) -> bool:
     return reason.startswith("Category verification:") or code.startswith(CATEGORY_PREFIX)
 
 
+def enabled_request_filter(criteria: dict | None = None) -> dict:
+    """Match active requests while keeping legacy records active by default."""
+    return {"$and": [criteria or {}, {"requestsEnabled": {"$ne": False}}]}
+
+
 def partition_requests(rows: Iterable[dict]) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {"subject": [], "mentor": [], "objective": [], "category": [], "general": []}
     for r in rows:

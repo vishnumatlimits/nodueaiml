@@ -170,6 +170,135 @@ def test_management_and_approval_groups_start_collapsed(seeded):
     assert "<details open" not in mentees
 
 
+def test_requests_management_disables_and_restores_without_deleting(seeded):
+    tok = login(seeded, "HOD1", "hodpass")
+    headers = {"X-CSRF-Token": tok}
+
+    def toggle(kind, record, enabled):
+        response = seeded.post(
+            f"/hod/requests-management/{kind}/{record['_id']}",
+            headers=headers,
+            data={"csrf_token": tok, "enabled": str(enabled).lower()},
+        )
+        assert response.status_code == 303
+        seeded.get("/hod/manage/requests")
+
+    management_page = seeded.get("/hod/manage/requests").text
+    assert all(label in management_page for label in (
+        "Subject requests", "Mentor requests", "Objective requests", "Category-wise requests",
+        "Pause and resume",
+    ))
+    assert "CS101" not in management_page
+    year_three_subject = {
+        "subjectCode": "CS303", "subjectName": "Year Three Subject", "branch": "CSM",
+        "year": "III", "semester": "I",
+    }
+    db.subjects().insert_one(year_three_subject)
+    year_two_page = seeded.get("/hod/manage/requests?year=II").text
+    assert "CS101" in year_two_page and "CS303" not in year_two_page
+    assert '<details class="grp">' in year_two_page and '<details class="grp" open>' not in year_two_page
+    year_three_page = seeded.get("/hod/manage/requests?year=III").text
+    assert "CS303" in year_three_page and "CS101" not in year_three_page
+
+    subject = db.subjects().find_one({"subjectCode": "CS101", "branch": "CSM"})
+    db.subjects().update_one({"_id": subject["_id"]}, {"$set": {"branches": ["CSM", "EEE"]}})
+    subject["branches"] = ["CSM", "EEE"]
+    subject_request = db.requests().find_one({"rollNumber": "21A01", "subjectCode": "CS101"})
+    other_branch_request = {
+        "rollNumber": "synthetic-branch", "branch": "EEE", "subjectCode": "CS101",
+        "year": subject["year"], "semester": subject["semester"], "status": "Approved",
+    }
+    other_branch_request["_id"] = db.requests().insert_one(other_branch_request).inserted_id
+    db.requests().update_one({"_id": subject_request["_id"]}, {"$set": {"status": "Approved", "facultyNote": "Kept"}})
+    toggle("subject", subject, False)
+    sync.refresh_subject(db.subjects().find_one({"_id": subject["_id"]}))
+    disabled_subject_request = db.requests().find_one({"_id": subject_request["_id"]})
+    assert disabled_subject_request["requestsEnabled"] is False
+    assert disabled_subject_request["status"] == "Approved" and disabled_subject_request["facultyNote"] == "Kept"
+    assert db.requests().find_one({"_id": other_branch_request["_id"]})["requestsEnabled"] is False
+    assert "Programming" not in seeded.get("/status/21A01").text
+    toggle("subject", subject, True)
+    assert "Programming" in seeded.get("/status/21A01").text
+    assert db.requests().find_one({"_id": subject_request["_id"]})["status"] == "Approved"
+    assert db.requests().find_one({"_id": other_branch_request["_id"]})["requestsEnabled"] is True
+
+    mentor = {"code": "managed-mentor", "name": "Managed mentor check", "years": ["II"]}
+    mentor["_id"] = db.mentor_subjects().insert_one(mentor).inserted_id
+    sync.ensure_mentor_requests_for_faculty("FAC2")
+    mentor_request = db.requests().find_one({"rollNumber": "21A01", "subjectCode": "MENTOR::managed-mentor"})
+    assert mentor_request
+    db.requests().update_one({"_id": mentor_request["_id"]}, {"$set": {"status": "Approved"}})
+    toggle("mentor", mentor, False)
+    sync.ensure_mentor_requests_for_faculty("FAC2")
+    assert db.requests().find_one({"_id": mentor_request["_id"]})["requestsEnabled"] is False
+    assert "Managed mentor check" not in seeded.get("/status/21A01").text
+    toggle("mentor", mentor, True)
+    assert db.requests().find_one({"_id": mentor_request["_id"]})["status"] == "Approved"
+    assert "Managed mentor check" in seeded.get("/status/21A01").text
+
+    objective = {"code": "managed-objective", "name": "Managed objective",
+                 "facultyId": "FAC1", "years": ["II"]}
+    objective["_id"] = db.objective_approvals().insert_one(objective).inserted_id
+    sync.ensure_objective_requests_for_objective(objective)
+    objective_request = db.requests().find_one({"rollNumber": "21A01", "subjectCode": "OBJECTIVE::managed-objective"})
+    db.requests().update_one({"_id": objective_request["_id"]}, {"$set": {"status": "Approved"}})
+    toggle("objective", objective, False)
+    sync.ensure_objective_requests_for_all()
+    assert db.requests().find_one({"_id": objective_request["_id"]})["requestsEnabled"] is False
+    assert "Managed objective" not in seeded.get("/status/21A01").text
+    toggle("objective", objective, True)
+    assert db.requests().find_one({"_id": objective_request["_id"]})["status"] == "Approved"
+
+    category = {"code": "managed-category", "name": "Managed category"}
+    category["_id"] = db.verification_categories().insert_one(category).inserted_id
+    subcategory = {"code": "managed-subcategory", "categoryCode": category["code"], "name": "Managed subcategory"}
+    subcategory["_id"] = db.verification_subcategories().insert_one(subcategory).inserted_id
+    disabled_subcategory = {
+        "code": "managed-disabled-subcategory", "categoryCode": category["code"],
+        "name": "Managed disabled subcategory",
+    }
+    disabled_subcategory["_id"] = db.verification_subcategories().insert_one(disabled_subcategory).inserted_id
+    item = {
+        "code": "managed-item", "categoryCode": category["code"], "subcategoryCode": subcategory["code"],
+        "name": "Managed category item", "assignmentMode": "faculty", "facultyId": "FAC1", "years": ["II"],
+    }
+    db.verification_items().insert_one(item)
+    disabled_child_item = {
+        "code": "managed-disabled-child-item", "categoryCode": category["code"],
+        "subcategoryCode": disabled_subcategory["code"], "name": "Managed disabled child item",
+        "assignmentMode": "faculty", "facultyId": "FAC1", "years": ["II"],
+    }
+    db.verification_items().insert_one(disabled_child_item)
+    sync.ensure_category_requests_for_all()
+    category_request = db.requests().find_one({"rollNumber": "21A01", "subjectCode": "CATEGORY::managed-item"})
+    assert category_request
+    db.requests().update_one({"_id": category_request["_id"]}, {"$set": {"status": "Approved"}})
+    db.requests().update_one(
+        {"_id": category_request["_id"]},
+        {"$unset": {"categoryCode": "", "subcategoryCode": "", "verificationItemCode": ""}},
+    )
+    toggle("subcategory", subcategory, False)
+    sync.ensure_category_requests_for_all()
+    disabled_category_request = db.requests().find_one({"_id": category_request["_id"]})
+    assert disabled_category_request["requestsEnabled"] is False
+    assert disabled_category_request["verificationItemCode"] == item["code"]
+    assert "Managed category item" not in seeded.get("/status/21A01").text
+    toggle("subcategory", subcategory, True)
+    assert db.requests().find_one({"_id": category_request["_id"]})["status"] == "Approved"
+    disabled_child_request = db.requests().find_one({
+        "rollNumber": "21A01", "subjectCode": "CATEGORY::managed-disabled-child-item",
+    })
+    toggle("subcategory", disabled_subcategory, False)
+    assert db.requests().find_one({"_id": disabled_child_request["_id"]})["requestsEnabled"] is False
+    toggle("category", category, False)
+    assert db.requests().find_one({"_id": category_request["_id"]})["requestsEnabled"] is False
+    toggle("category", category, True)
+    assert db.requests().find_one({"_id": category_request["_id"]})["status"] == "Approved"
+    assert db.requests().find_one({"_id": disabled_child_request["_id"]})["requestsEnabled"] is False
+    assert "Managed category item" in seeded.get("/status/21A01").text
+    assert "Managed disabled child item" not in seeded.get("/status/21A01").text
+
+
 def test_category_verification_faculty_and_mentor_assignments(seeded):
     tok = login(seeded, "HOD1", "hodpass")
     headers = {"X-CSRF-Token": tok}

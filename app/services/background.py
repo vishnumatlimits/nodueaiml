@@ -10,6 +10,7 @@ from .. import db
 from ..constants import PENDING_FACULTY
 from ..core.logging import log
 from . import sync
+from .domain import enabled_request_filter
 
 TASKS = [
     ("hod-reset-all-default", "Reset all requests to default pending"),
@@ -75,8 +76,9 @@ def _mentor_faculty_ids() -> list[str]:
 
 
 def reset_all_default(p: Progress) -> None:
-    db.requests().update_many({}, {"$set": db.touch({"status": PENDING_FACULTY, "assignment1": False,
-                                                     "assignment2": False, "facultyNote": "", "adminNote": ""})})
+    db.requests().update_many(enabled_request_filter(), {"$set": db.touch({
+        "status": PENDING_FACULTY, "assignment1": False, "assignment2": False,
+        "facultyNote": "", "adminNote": ""})})
     subjects, mentors = list(db.subjects().find()), _mentor_faculty_ids()
     p.set_total(1 + len(subjects) + len(mentors) + 1)
     p.advance()

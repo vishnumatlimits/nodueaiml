@@ -186,6 +186,41 @@ def objectives_page(request: Request):
                   faculty_names=names, objectives=list(db.objective_approvals().find().sort("createdAt", 1)))
 
 
+@router.get("/manage/requests")
+def requests_management_page(request: Request):
+    sync.ensure_legacy_category_subcategories()
+    categories = db.with_ids(list(db.verification_categories().find().sort("createdAt", 1)))
+    subcategories = db.with_ids(list(db.verification_subcategories().find().sort("createdAt", 1)))
+    for category in categories:
+        category["subcategories"] = [
+            subcategory for subcategory in subcategories
+            if subcategory.get("categoryCode") == category["code"]
+        ]
+    all_subjects = list(db.subjects().find().sort([("subjectCode", 1), ("branch", 1)]))
+    years = sorted({s(subject.get("year")) for subject in all_subjects if s(subject.get("year"))}, key=natural_key)
+    selected_year = s(request.query_params.get("year"))
+    subjects = db.with_ids(
+        [subject for subject in all_subjects if selected_year and s(subject.get("year")) == selected_year]
+    )
+    return render(
+        request, "hod/manage_requests.html", crumbs=_crumbs("Requests management"),
+        subjects=subjects, subject_years=years, selected_year=selected_year,
+        mentor_subjects=db.with_ids(list(db.mentor_subjects().find().sort("createdAt", 1))),
+        objectives=db.with_ids(list(db.objective_approvals().find().sort("createdAt", 1))),
+        categories=categories,
+    )
+
+
+@router.post("/requests-management/{kind}/{record_id}")
+def requests_management_toggle(request: Request, kind: str, record_id: str, form: FormDep):
+    enabled_value = s(form.get("enabled"))
+    if enabled_value not in {"true", "false"}:
+        result = admin.fail("Select whether this request group should be enabled or disabled.")
+    else:
+        result = admin.set_requests_enabled(kind, record_id, enabled_value == "true")
+    return _done(request, result, form, "/hod/manage/requests")
+
+
 @router.get("/manage/categories")
 def categories_page(request: Request):
     sync.ensure_legacy_category_subcategories()

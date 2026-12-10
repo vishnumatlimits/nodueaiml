@@ -34,16 +34,34 @@ def _upsert_op(flt: dict, fields: dict, insert_only: dict) -> UpdateOne:
     return UpdateOne(flt, {"$set": {**fields, "updatedAt": ts}, "$setOnInsert": on_insert}, upsert=True)
 
 
+def _requests_enabled(definition: dict | None) -> bool:
+    return bool(definition) and definition.get("requestsEnabled") is not False
+
+
+def _category_item_enabled(item: dict) -> bool:
+    if not _requests_enabled(item):
+        return False
+    category = db.verification_categories().find_one({"code": item.get("categoryCode")})
+    subcategory = db.verification_subcategories().find_one({"code": item.get("subcategoryCode")})
+    return _requests_enabled(category) and _requests_enabled(subcategory)
+
+
 # --- subject allocations ------------------------------------------------------------------
 def ensure_allocation_request(student: dict, allocation: dict) -> None:
     if not (student and student.get("rollNumber") and allocation.get("subjectCode") and allocation.get("facultyId")):
+        return
+    subject = db.subjects().find_one({"subjectCode": allocation["subjectCode"],
+                                      "branch": allocation.get("branch")}) if allocation.get("branch") else \
+        db.subjects().find_one({"subjectCode": allocation["subjectCode"]})
+    if subject and not _requests_enabled(subject):
         return
     flt = {"rollNumber": student["rollNumber"], "subjectCode": allocation["subjectCode"]}
     existing = db.requests().find_one(flt)
     fields = {**_student_fields(student), "subjectCode": allocation["subjectCode"],
               "subjectName": allocation.get("subjectName") or allocation["subjectCode"],
               "facultyId": allocation["facultyId"],
-              "reason": f"No-due clearance for {allocation.get('subjectName') or allocation['subjectCode']}"}
+              "reason": f"No-due clearance for {allocation.get('subjectName') or allocation['subjectCode']}",
+              "requestsEnabled": True}
     fields["department"] = student.get("department") or student.get("branch") or allocation.get("department") or ""
     fields["branch"] = student.get("branch") or allocation.get("branch") or ""
     fields["year"] = student.get("year") or allocation.get("year") or ""
@@ -56,7 +74,7 @@ def ensure_allocation_request(student: dict, allocation: dict) -> None:
 
 def ensure_requests_for_subject(subject: dict | None) -> None:
     """Create missing requests for every student the subject applies to."""
-    if not subject:
+    if not _requests_enabled(subject):
         return
     code, name = subject.get("subjectCode"), subject.get("subjectName")
     branches = [b for b in (subject.get("branches") or []) if b] or ([subject["branch"]] if subject.get("branch") else [])
@@ -91,7 +109,8 @@ def ensure_requests_for_subject(subject: dict | None) -> None:
             if not fid:
                 continue
             docs.append({**_student_fields(stu), "subjectCode": code, "subjectName": name, "facultyId": fid,
-                         "reason": f"No-due clearance for {name}", **_BLANK_REVIEW, "createdAt": ts, "updatedAt": ts})
+                         "reason": f"No-due clearance for {name}", "requestsEnabled": True,
+                         **_BLANK_REVIEW, "createdAt": ts, "updatedAt": ts})
         if docs:
             db.requests().insert_many(docs)
     except Exception:  # noqa: BLE001
@@ -141,12 +160,14 @@ def ensure_mentor_requests_for_faculty(faculty_id: str) -> None:
         for stu in mentees:
             for ms in mentor_subjects:
                 code = f"{MENTOR_PREFIX}{ms['code']}"
+                if not _requests_enabled(ms):
+                    continue
                 if is_student_in_years(stu.get("year"), ms.get("years")):
                     reason = f"Mentor objective: {ms['code']}"
                     flt = {"rollNumber": stu["rollNumber"], "facultyId": faculty_id, "subjectCode": code, "reason": reason}
                     # status is insert-only: re-running must never undo an approval
                     ops.append(_upsert_op(flt, {**_student_fields(stu), "facultyId": faculty_id, "subjectCode": code,
-                                                "subjectName": ms["name"], "reason": reason},
+                                                "subjectName": ms["name"], "reason": reason, "requestsEnabled": True},
                                           {"status": PENDING_FACULTY}))
                 else:
                     db.requests().delete_one({"rollNumber": stu["rollNumber"], "facultyId": faculty_id, "subjectCode": code})
@@ -157,7 +178,7 @@ def ensure_mentor_requests_for_faculty(faculty_id: str) -> None:
 
 # --- objectives -----------------------------------------------------------------------------
 def ensure_objective_requests_for_objective(objective: dict | None) -> None:
-    if not objective or not objective.get("code") or not objective.get("facultyId"):
+    if not _requests_enabled(objective) or not objective.get("code") or not objective.get("facultyId"):
         return
     try:
         code = f"{OBJECTIVE_PREFIX}{objective['code']}"
@@ -169,7 +190,7 @@ def ensure_objective_requests_for_objective(objective: dict | None) -> None:
         ops = []
         for stu in targets:
             fields = {**_student_fields(stu), "subjectCode": code, "subjectName": objective["name"],
-                      "facultyId": objective["facultyId"], "reason": reason}
+                      "facultyId": objective["facultyId"], "reason": reason, "requestsEnabled": True}
             row = existing.get(stu["rollNumber"])
             if row is None or row.get("facultyId") != objective["facultyId"]:
                 fields.update(_BLANK_REVIEW)
@@ -194,12 +215,15 @@ def ensure_objective_requests_for_student(student: dict | None) -> None:
         ops = []
         for obj in db.objective_approvals().find():
             code = f"{OBJECTIVE_PREFIX}{obj['code']}"
+            if not _requests_enabled(obj):
+                continue
             if not is_student_in_years(student.get("year"), obj.get("years")):
                 db.requests().delete_one({"rollNumber": student["rollNumber"], "subjectCode": code})
                 continue
             ops.append(_upsert_op({"rollNumber": student["rollNumber"], "subjectCode": code}, {},
                                   {**_student_fields(student), "subjectCode": code, "subjectName": obj["name"],
                                    "facultyId": obj["facultyId"], "reason": f"Objective approval: {obj['code']}",
+                                   "requestsEnabled": True,
                                    **_BLANK_REVIEW}))
         _flush(ops)
     except Exception:  # noqa: BLE001
@@ -213,6 +237,8 @@ def ensure_category_requests_for_item(item: dict | None) -> None:
     try:
         ensure_legacy_category_subcategories()
         item = db.verification_items().find_one({"_id": item["_id"]}) or item
+        if not _category_item_enabled(item):
+            return
         category = db.verification_categories().find_one({"code": item.get("categoryCode")})
         subcategory = db.verification_subcategories().find_one({"code": item.get("subcategoryCode")})
         if not category or not subcategory:
@@ -235,7 +261,7 @@ def ensure_category_requests_for_item(item: dict | None) -> None:
                 "facultyId": faculty_id, "reason": reason, "categoryCode": category["code"],
                 "categoryName": category["name"], "subcategoryCode": subcategory["code"],
                 "subcategoryName": subcategory["name"], "verificationItemCode": item["code"],
-                "assignmentMode": item["assignmentMode"],
+                "assignmentMode": item["assignmentMode"], "requestsEnabled": True,
             }
             if old is None or old.get("facultyId") != faculty_id:
                 fields.update(_BLANK_REVIEW)
@@ -263,6 +289,8 @@ def ensure_category_requests_for_student(student: dict | None) -> None:
         ensure_legacy_category_subcategories()
         for item in db.verification_items().find():
             code = f"{CATEGORY_PREFIX}{item['code']}"
+            if not _category_item_enabled(item):
+                continue
             if not is_student_in_years(student.get("year"), item.get("years")):
                 db.requests().delete_one({"rollNumber": student["rollNumber"], "subjectCode": code})
                 continue
@@ -281,6 +309,7 @@ def ensure_category_requests_for_student(student: dict | None) -> None:
                 "categoryCode": category["code"], "categoryName": category["name"],
                 "subcategoryCode": subcategory["code"], "subcategoryName": subcategory["name"],
                 "verificationItemCode": item["code"], "assignmentMode": item["assignmentMode"],
+                "requestsEnabled": True,
             }
             if existing is None or existing.get("facultyId") != faculty_id:
                 fields.update(_BLANK_REVIEW)

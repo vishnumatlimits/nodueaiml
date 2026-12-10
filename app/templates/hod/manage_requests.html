@@ -1,0 +1,93 @@
+{% extends 'layouts/dashboard.html' %}
+{% import 'partials/macros.html' as m with context %}
+{% macro request_toggle(kind, record, label, return_to=None) -%}
+{% set active = record.requestsEnabled is not false %}
+<form method="post" action="/hod/requests-management/{{ kind }}/{{ record.id }}" class="inline-form">
+  {{ m.csrf() }}<input type="hidden" name="next" value="{{ return_to or request.url.path }}">
+  <input type="hidden" name="enabled" value="{{ 'false' if active else 'true' }}">
+  <button class="btn btn-sm {{ 'btn-ghost' if active else 'btn-primary' }}"
+          data-confirm="{{ 'Disable' if active else 'Enable' }} requests for {{ label }}? Existing request records and their approval details will be preserved.">
+    {{ 'Disable requests' if active else 'Enable requests' }}
+  </button>
+</form>
+{%- endmacro %}
+{% block title %}Requests management{% endblock %}
+{% block heading %}Requests management{% endblock %}
+{% block lead %}Pause and resume request groups without deleting requests or losing their approval status and remarks.{% endblock %}
+{% block body %}
+<section class="card">
+  <div class="card-head"><div><h2>Subject requests</h2><p class="muted">Disable requests for a subject offering. Its branch, year, and semester scope stays intact.</p></div></div>
+  {% if subject_years %}
+  <form method="get" action="/hod/manage/requests" class="row-form" style="margin-bottom:1rem">
+    <label class="field"><span>Year</span><select name="year" required>
+      <option value="">Select a year</option>
+      {% for year in subject_years %}<option value="{{ year }}" {{ 'selected' if selected_year == year else '' }}>{{ year }}</option>{% endfor %}
+    </select></label>
+    <button class="btn btn-primary">Show subjects</button>
+  </form>
+  {% if selected_year and subjects %}
+  <details class="grp">
+    <summary><strong>Subject offerings · Year {{ selected_year }}</strong><span class="badge">{{ subjects|length }}</span></summary>
+    <div class="table-wrap"><table><thead><tr><th>Subject</th><th>Branch</th><th>Year</th><th>Semester</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      {% for subject in subjects %}<tr>
+        <td><strong>{{ subject.subjectCode }}</strong> · {{ subject.subjectName }}</td>
+        <td>{{ subject.branch or 'All' }}</td><td>{{ subject.year or '–' }}</td><td>{{ subject.semester or '–' }}</td>
+        <td><span class="badge">{{ 'Enabled' if subject.requestsEnabled is not false else 'Disabled' }}</span></td>
+        <td>{{ request_toggle('subject', subject, subject.subjectCode ~ ' (' ~ (subject.branch or 'all branches') ~ ')', '/hod/manage/requests?year=' ~ selected_year|urlencode) }}</td>
+      </tr>{% endfor %}
+    </tbody></table></div>
+  </details>
+  {% elif selected_year %}{{ m.empty('No subject offerings are configured for this year.') }}
+  {% else %}<p class="muted">Select a year to view its subject offerings.</p>{% endif %}
+  {% else %}{{ m.empty('No subject offerings are configured.') }}{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><div><h2>Mentor requests</h2><p class="muted">Pause or resume each configured mentor checklist item.</p></div></div>
+  {% if mentor_subjects %}
+  <div class="table-wrap"><table><thead><tr><th>Request</th><th>Years</th><th>Status</th><th>Action</th></tr></thead><tbody>
+    {% for item in mentor_subjects %}<tr>
+      <td>{{ item.name }}</td><td>{{ item.years|join(', ') or 'All years' }}</td>
+      <td><span class="badge">{{ 'Enabled' if item.requestsEnabled is not false else 'Disabled' }}</span></td>
+      <td>{{ request_toggle('mentor', item, item.name) }}</td>
+    </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}{{ m.empty('No mentor request types are configured.') }}{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><div><h2>Objective requests</h2><p class="muted">Pause or resume each objective approval request.</p></div></div>
+  {% if objectives %}
+  <div class="table-wrap"><table><thead><tr><th>Objective</th><th>Years</th><th>Status</th><th>Action</th></tr></thead><tbody>
+    {% for item in objectives %}<tr>
+      <td>{{ item.name }}</td><td>{{ item.years|join(', ') or 'All years' }}</td>
+      <td><span class="badge">{{ 'Enabled' if item.requestsEnabled is not false else 'Disabled' }}</span></td>
+      <td>{{ request_toggle('objective', item, item.name) }}</td>
+    </tr>{% endfor %}
+  </tbody></table></div>
+  {% else %}{{ m.empty('No objective approvals are configured.') }}{% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><div><h2>Category-wise requests</h2><p class="muted">Disabling a category pauses all its subcategories. A subcategory can also be paused or resumed independently.</p></div></div>
+  {% if categories %}
+  {% for category in categories %}
+  <details class="grp">
+    <summary><strong>{{ category.name }}</strong><span class="badge">{{ 'Enabled' if category.requestsEnabled is not false else 'Disabled' }}</span></summary>
+    <div class="row-form" style="justify-content:space-between;margin:12px 0">
+      <span class="muted">Whole category</span>{{ request_toggle('category', category, category.name) }}
+    </div>
+    {% if category.subcategories %}
+    <div class="table-wrap"><table><thead><tr><th>Subcategory</th><th>Status</th><th>Action</th></tr></thead><tbody>
+      {% for subcategory in category.subcategories %}<tr>
+        <td>{{ subcategory.name }}</td>
+        <td><span class="badge">{{ 'Enabled' if subcategory.requestsEnabled is not false else 'Disabled' }}</span></td>
+        <td>{{ request_toggle('subcategory', subcategory, category.name ~ ' / ' ~ subcategory.name) }}</td>
+      </tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}{{ m.empty('No subcategories are configured for this category.') }}{% endif %}
+  </details>
+  {% endfor %}
+  {% else %}{{ m.empty('No verification categories are configured.') }}{% endif %}
+</section>
+{% endblock %}

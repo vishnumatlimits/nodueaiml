@@ -10,6 +10,7 @@ from ..core.security import AuthRequired, RedirectTo, require_staff, verify_csrf
 from ..core.templating import flash, render
 from ..services import admin, approvals
 from ..services import auth as auth_service
+from ..services.domain import enabled_request_filter
 from ..services.workspace import FacultyWorkspace, subject_category_view
 from ..utils import s
 from ._helpers import AssignDep, FormDep, JsonDep, go, go_next, jerr, wants_json
@@ -123,7 +124,7 @@ def _can_touch(req: dict, user: dict) -> bool:
 
 def _load_owned(request_id: str, user: dict) -> dict:
     _id = db.oid(request_id)
-    req = db.requests().find_one({"_id": _id}) if _id else None
+    req = db.requests().find_one(enabled_request_filter({"_id": _id})) if _id else None
     if not req:
         raise HTTPException(404, "Request not found")
     if not _can_touch(req, user):
@@ -141,7 +142,8 @@ def bulk_assignments(request: Request, payload: AssignDep, user: dict = Depends(
     if not isinstance(assignments, dict):
         return jerr("Invalid payload")
     ids = db.oids(assignments.keys())
-    owned = {str(r["_id"]) for r in db.requests().find({"_id": {"$in": ids}}, {"facultyId": 1}) if _can_touch(r, user)}
+    owned = {str(r["_id"]) for r in db.requests().find(
+        enabled_request_filter({"_id": {"$in": ids}}), {"facultyId": 1}) if _can_touch(r, user)}
     saved = approvals.bulk_assignments({k: v for k, v in assignments.items() if k in owned})
     if wants_json(request) or request.headers.get("content-type", "").startswith("application/json"):
         return {"ok": True, "saved": saved}
